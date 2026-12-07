@@ -22,6 +22,7 @@ import {
   allowedMode,
   formatBytes,
   isHtmlPath,
+  isMarkdownPath,
   isPreviewablePath,
   languageForPath,
   languageLabel,
@@ -56,6 +57,8 @@ export interface FilePaneProps {
   save: SaveState;
   autosave: boolean;
   lineWrap: boolean;
+  /** Whether a Markdown file draws its formatting while it is being edited. */
+  richMarkdown: boolean;
   /** 1-based line to reveal once the text has arrived. */
   revealLine: number | null;
   /**
@@ -66,6 +69,7 @@ export interface FilePaneProps {
   onRevealConsumed?(): void;
   onToggleLineWrap(): void;
   onToggleAutosave(): void;
+  onToggleRichMarkdown(): void;
   onChangeDraft(path: string, draft: string): void;
   onSave(path: string, options?: { force: boolean }): void;
   onReload(path: string): void;
@@ -94,10 +98,12 @@ export function FilePane({
   save,
   autosave,
   lineWrap,
+  richMarkdown,
   revealLine,
   onRevealConsumed,
   onToggleLineWrap,
   onToggleAutosave,
+  onToggleRichMarkdown,
   onChangeDraft,
   onSave,
   onReload,
@@ -134,6 +140,7 @@ export function FilePane({
   const mode = allowedMode(requestedMode, path, text);
   const isPreviewable = isPreviewablePath(path);
   const isHtml = isHtmlPath(path);
+  const isMarkdown = isMarkdownPath(path);
   const previewNoun = isHtml ? "HTML" : "markdown";
 
   // A caller names a line and nothing else, so the editor reveals it once the
@@ -381,6 +388,17 @@ export function FilePane({
             onClick={() => onSetMode(path, mode === "edit" ? "preview" : "edit")}
           />
         ) : null}
+        {isMarkdown && isText && mode === "edit" ? (
+          <PaneToolbarButton
+            // Only where there is an editor to re-render: in preview the
+            // markdown is already drawn by the host renderer, and a file the
+            // editor cannot edit has nothing to toggle.
+            label={richMarkdown ? "Show markdown source" : "Render markdown formatting"}
+            icon="Markdown"
+            active={richMarkdown}
+            onClick={onToggleRichMarkdown}
+          />
+        ) : null}
         <PaneToolbarButton
           label="Copy file contents"
           icon="Copy"
@@ -500,6 +518,7 @@ export function FilePane({
                 language={extension}
                 readOnly={false}
                 lineWrap={lineWrap}
+                richMarkdown={isMarkdown && richMarkdown}
                 theme={theme}
                 onChange={(next) => onChangeDraft(path, next)}
                 onSave={() => onSave(path)}

@@ -2,9 +2,10 @@
 
 A VS Code-style file browser for BB. It browses the workspace behind a project,
 an environment, or a thread: a file tree, a CodeMirror editor with find,
-go-to-line, line wrap, and auto-save, a markdown preview that renders Mermaid
-diagrams, and an "add this file, or the lines selected in it, to the prompt"
-action that attaches them as agent-visible context.
+go-to-line, line wrap, auto-save, and rich (WYSIWYG) markdown editing, a markdown
+preview that renders Mermaid diagrams, and an "add this file, or the lines
+selected in it, to the prompt" action that attaches them as agent-visible
+context.
 
 ## Preview
 
@@ -63,6 +64,7 @@ contents are read when the message is sent:
 | Find in file | Toolbar button or Mod-F — CodeMirror's panel, with match case, regex, whole word, and replace |
 | Go to line | Toolbar button |
 | Markdown preview with Mermaid | Default view for `.md`/`.markdown` files; the toolbar toggle switches to the source and back |
+| Rich markdown editing (WYSIWYG) | In the editor, `.md`/`.markdown` files draw their formatting — headings, bold/italic/strikethrough, inline code, links, quotes, code blocks, rules — instead of the `#`/`**`/backticks around it. The caret's own line is shown as source, so markup is always editable; the toolbar toggle (persisted) switches back to plain source |
 | HTML preview | Default view for `.html`/`.htm`: the file renders in a sandboxed iframe, so its scripts, forms and dialogs work while the page stays away from the editor, the workspace, and BB. The toolbar toggle switches to the source and back |
 | Copy file contents | Toolbar button |
 | Copy file path | Toolbar button and tree context menu |
@@ -116,7 +118,9 @@ keep separate histories.
   pieces both panes share), `WorkspacePicker`, and the state hooks.
 - `lib/` — path arithmetic, tree building/filtering/fuzzy ranking, content-search
   matching, the outline extractor (`lib/outline.ts`, which reads CodeMirror's
-  syntax tree per language), the unified-patch splitter (`lib/diff-parse.ts`),
+  syntax tree per language), the rich-markdown decoration layer
+  (`lib/markdown-rich.ts`, which reads that same tree), the unified-patch
+  splitter (`lib/diff-parse.ts`),
   the git change presentation (`lib/git-status.ts`), language detection, the
   BB-code-theme → CodeMirror theme bridge, route parsing, the editor preferences
   (`lib/prefs.ts`) shared between the panel and BB's file tab, and the

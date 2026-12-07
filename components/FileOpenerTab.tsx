@@ -7,7 +7,15 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { FilePane, copyToClipboard, type SaveState } from "@/components/FilePane";
 import { useAddToChat } from "@/components/use-add-to-chat";
-import { AUTOSAVE_DELAY_MS, AUTOSAVE_KEY, LINE_WRAP_KEY, readPrefFlag, writePref } from "@/lib/prefs";
+import {
+  AUTOSAVE_DELAY_MS,
+  AUTOSAVE_KEY,
+  LINE_WRAP_KEY,
+  MARKDOWN_RICH_DEFAULT,
+  MARKDOWN_RICH_KEY,
+  readPrefFlag,
+  writePref,
+} from "@/lib/prefs";
 import { CHANGED_CHANNEL } from "@/lib/channels";
 import type { rpcContract, ReadResult } from "../server.js";
 import { isPreviewablePath, type FileViewMode } from "@/lib/file-kind";
@@ -74,6 +82,9 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
   const [mode, setMode] = useState<FileViewMode>("edit");
   const [autosave, setAutosave] = useState(() => readPrefFlag(AUTOSAVE_KEY, false));
   const [lineWrap, setLineWrap] = useState(() => readPrefFlag(LINE_WRAP_KEY, true));
+  const [richMarkdown, setRichMarkdown] = useState(() =>
+    readPrefFlag(MARKDOWN_RICH_KEY, MARKDOWN_RICH_DEFAULT),
+  );
   const addToChat = useAddToChat(scope);
 
   const text = draft ?? (file !== null && file.kind === "text" ? file.content : null);
@@ -230,6 +241,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
       save={save}
       autosave={autosave}
       lineWrap={lineWrap}
+      richMarkdown={richMarkdown}
       revealLine={lineRange === null ? null : lineRange.startLineNumber}
       onToggleLineWrap={() => {
         const next = !lineWrap;
@@ -240,6 +252,13 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
         const next = !autosave;
         setAutosave(next);
         writePref(AUTOSAVE_KEY, String(next));
+      }}
+      onToggleRichMarkdown={() => {
+        // One key for both surfaces: a preference about how markdown looks is
+        // not a property of the tab that happens to be open.
+        const next = !richMarkdown;
+        setRichMarkdown(next);
+        writePref(MARKDOWN_RICH_KEY, String(next));
       }}
       onChangeDraft={(_path, next) => setDraft(next)}
       onSave={(_path, options) => write(draft ?? "", options)}

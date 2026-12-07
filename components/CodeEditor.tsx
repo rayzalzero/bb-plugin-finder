@@ -28,6 +28,7 @@ import {
   createSearchPanelTarget,
   SearchPanelPortal,
 } from "./SearchPanel.js";
+import { markdownRich } from "@/lib/markdown-rich";
 import type { LineRange } from "@/lib/mention";
 
 export interface CodeEditorHandle {
@@ -50,6 +51,11 @@ export interface CodeEditorProps {
   language: Extension | null;
   readOnly: boolean;
   lineWrap: boolean;
+  /**
+   * Markdown only: draw the formatting instead of the markup. The extension is
+   * additive, so undo, find, folding, and the outline keep working either way.
+   */
+  richMarkdown: boolean;
   theme: Extension;
   onChange: (value: string) => void;
   onSave: () => void;
@@ -92,6 +98,7 @@ export function CodeEditor({
   language,
   readOnly,
   lineWrap,
+  richMarkdown,
   theme,
   onChange,
   onSave,
@@ -133,6 +140,7 @@ export function CodeEditor({
   propExtensions.current = [
     ...(language === null ? [] : [language]),
     ...(lineWrap ? [EditorView.lineWrapping] : []),
+    ...(richMarkdown ? [markdownRich()] : []),
     theme,
     ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
   ];
@@ -303,7 +311,7 @@ export function CodeEditor({
         ...propExtensions.current,
       ]),
     });
-  }, [language, readOnly, lineWrap, theme]);
+  }, [language, readOnly, lineWrap, richMarkdown, theme]);
 
   return (
     <>

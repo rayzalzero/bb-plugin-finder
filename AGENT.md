@@ -18,7 +18,7 @@ behaves like a local one.
 | `server.ts` | The backend: scope resolution (thread → environment → project), the RPC contract, listing, read/write with compare-and-swap, create/rename/remove/upload, content search, the `@`-mention provider, the `bb finder` CLI, and the `excludedDirectories` setting. |
 | `app.tsx` | The frontend entry: `navPanel` (the Finder page), `threadPanelAction` (the Finder tab beside a thread), `experimental_threadHeaderAction` (the folder toggle), and `fileOpener` (routes BB file references into `FileOpenerTab`). |
 | `components/` | `Workspace` is the shell and layout. `Explorer` is the tree and its context menu. `OutlinePanel` is the symbol tree under it. `ChangesList` is the uncommitted change set and `DiffView` one file's diff (unified or split). `FilePane`/`FileView`/`FileOpenerTab` render a file; `CodeEditor` is CodeMirror; `FilePaneChrome` holds the shared toolbar/notice/empty-pane pieces. The `use-*` files are the state hooks. |
-| `lib/` | Pure helpers: path arithmetic (`relpath`, `paths`), tree building and filtering (`tree`), content-search matching (`search`), language detection (`file-kind`), the language→CodeMirror extension map (`editor-language`), the theme bridge (`editor-theme`), the outline extractor (`outline`), the unified-patch splitter (`diff-parse`), the git change presentation (`git-status`), route parsing (`route`), editor preferences (`prefs`), and per-workspace memory (`workspace-state`). |
+| `lib/` | Pure helpers: path arithmetic (`relpath`, `paths`), tree building and filtering (`tree`), content-search matching (`search`), language detection (`file-kind`), the language→CodeMirror extension map (`editor-language`), the theme bridge (`editor-theme`), the outline extractor (`outline`), the rich-markdown decoration layer (`markdown-rich`), the unified-patch splitter (`diff-parse`), the git change presentation (`git-status`), route parsing (`route`), editor preferences (`prefs`), and per-workspace memory (`workspace-state`). |
 | `skills/finder/SKILL.md` | The bundled agent skill: how an agent should call `bb finder` before touching workspace paths. |
 | `PLUGIN_OVERVIEW.md` | The marketplace long-form description. The store shows it verbatim, so treat it as a product surface, not as notes. |
 
@@ -57,6 +57,14 @@ Break one of these and the plugin is wrong, however well the code reads.
    only preloads patches while the change set is small — 388 changed files
    arrive with an empty `patches` array. Anything that renders a diff must go
    through `gitFileDiff` for the one path it shows.
+10. **Rich markdown is decoration only.** The layer in `lib/markdown-rich.ts`
+   never dispatches a transaction and never rewrites text, so the draft, the
+   save guard, undo history, and the outline stay the ones the editor already
+   had. A rendered marker is a `Decoration.replace` over text that is still
+   there; anything that would change the document belongs in an edit command,
+   not in a renderer. A block-level decoration cannot be supplied by a view
+   plugin, so fence and setext lines are hidden inline and collapsed by CSS
+   instead of removed.
 
 ## Budgets and caps
 

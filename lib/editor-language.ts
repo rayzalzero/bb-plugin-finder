@@ -6,7 +6,7 @@ import { html } from "@codemirror/lang-html";
 import { java } from "@codemirror/lang-java";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { php } from "@codemirror/lang-php";
 import { python } from "@codemirror/lang-python";
 import { rust } from "@codemirror/lang-rust";
@@ -65,7 +65,10 @@ const BY_LANGUAGE: Readonly<Record<string, Extension>> = {
   kotlin: java(),
   less: css(),
   lua: StreamLanguage.define(lua),
-  markdown: markdown(),
+  // GFM (tables, strikethrough, task lists, autolinks) is what a README is
+  // written in, and the rich-markdown renderer draws those nodes. Plain
+  // `markdown()` is CommonMark only, so `~~x~~` there is just text.
+  markdown: markdown({ base: markdownLanguage }),
   pascal: StreamLanguage.define(pascal),
   perl: StreamLanguage.define(perl),
   php: php(),

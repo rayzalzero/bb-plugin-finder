@@ -21,6 +21,12 @@ without leaving BB.
   a sticky file header and a hit opens the file at its line.
 - A CodeMirror editor with syntax highlighting in your BB code theme, find in
   file, go to line, multi-cursor, and code folding.
+- **Rich markdown editing**: edit a `.md` file with its formatting drawn —
+  headings, bold, italic, strikethrough, inline code, links, quotes, fenced code
+  and rules — instead of the markup around it. The line you are editing shows
+  its source, so a marker can always be fixed in place, and one toolbar toggle
+  (remembered) returns the whole file to plain source. Tables and raw HTML stay
+  as source.
 - **Automatic file reloading**: Open files detect changes made on disk by agents
   or external tools, seamlessly refreshing clean tabs while preserving your caret
   and scroll position. Dirty tabs with unsaved edits flag a conflict notice

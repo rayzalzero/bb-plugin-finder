@@ -9,8 +9,10 @@ export interface FileViewProps {
   tab: FileTab;
   autosave: boolean;
   lineWrap: boolean;
+  richMarkdown: boolean;
   onToggleLineWrap(): void;
   onToggleAutosave(): void;
+  onToggleRichMarkdown(): void;
   onChangeDraft(path: string, draft: string): void;
   onSave(path: string, options?: { force: boolean }): void;
   onReload(path: string): void;
@@ -33,8 +35,10 @@ export function FileView({
   tab,
   autosave,
   lineWrap,
+  richMarkdown,
   onToggleLineWrap,
   onToggleAutosave,
+  onToggleRichMarkdown,
   onChangeDraft,
   onSave,
   onReload,
@@ -64,10 +68,12 @@ export function FileView({
       save={save}
       autosave={autosave}
       lineWrap={lineWrap}
+      richMarkdown={richMarkdown}
       revealLine={revealLine}
       onRevealConsumed={onRevealConsumed}
       onToggleLineWrap={onToggleLineWrap}
       onToggleAutosave={onToggleAutosave}
+      onToggleRichMarkdown={onToggleRichMarkdown}
       onChangeDraft={onChangeDraft}
       onSave={onSave}
       onReload={onReload}
