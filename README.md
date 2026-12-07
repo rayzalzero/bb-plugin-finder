@@ -25,6 +25,17 @@ own message renderer:
 
 ![The markdown preview rendering a Mermaid flowchart](docs/screenshots/markdown-preview.png)
 
+Switching a markdown file to the editor draws its formatting in place — the same
+document, with its markers hidden by decorations over the CodeMirror text, so a
+save still writes exactly what was typed:
+
+![Rich markdown editing: source on the left, rendered formatting on the right](docs/screenshots/rich-markdown.png)
+
+The line being edited always shows its source, so a mistyped marker is fixed in
+place instead of requiring a mode switch:
+
+![Selecting a quoted line brings its > marker and backticks back](docs/screenshots/rich-markdown-reveal.png)
+
 The same explorer sits beside a thread, pinned to that thread's workspace:
 
 ![The Finder tab beside a thread, editing src/server.ts](docs/screenshots/thread-panel.png)
