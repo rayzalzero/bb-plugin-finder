@@ -23,8 +23,11 @@ without leaving BB.
   file, go to line, multi-cursor, and code folding.
 - **Rich markdown editing**: edit a `.md` file with its formatting drawn —
   headings, bold, italic, strikethrough, inline code, links, quotes, fenced code
-  and rules — instead of the markup around it. The line you are editing shows
-  its source, so a marker can always be fixed in place, and one toolbar toggle
+  and rules — instead of the markup around it. A formatting toolbar handles the
+  syntax for you: paragraph style, bold, italic, strikethrough, inline code,
+  bullet/numbered/task list, quote, code block, link and divider, each with its
+  keyboard shortcut. Only the element the caret is inside shows its source, so
+  the rest keeps its formatting while a marker is fixed, and one toolbar toggle
   (remembered) returns the whole file to plain source. Tables and raw HTML stay
   as source.
 - **Automatic file reloading**: Open files detect changes made on disk by agents

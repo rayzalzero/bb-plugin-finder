@@ -25,16 +25,17 @@ own message renderer:
 
 ![The markdown preview rendering a Mermaid flowchart](docs/screenshots/markdown-preview.png)
 
-Switching a markdown file to the editor draws its formatting in place — the same
-document, with its markers hidden by decorations over the CodeMirror text, so a
-save still writes exactly what was typed:
+Switching a markdown file to the editor draws its formatting in place, with a
+formatting toolbar above it — the same document, markers hidden by decorations
+over the CodeMirror text, so a save still writes exactly what was typed:
 
-![Rich markdown editing: source on the left, rendered formatting on the right](docs/screenshots/rich-markdown.png)
+![Rich markdown editing: a formatting toolbar above the rendered document](docs/screenshots/rich-markdown.png)
 
-The line being edited always shows its source, so a mistyped marker is fixed in
-place instead of requiring a mode switch:
+Only the element being edited shows its source — the rest of the line keeps its
+formatting — so a mistyped marker is fixed in place instead of requiring a mode
+switch:
 
-![Selecting a quoted line brings its > marker and backticks back](docs/screenshots/rich-markdown-reveal.png)
+![Selecting the word database inside a strikethrough brings its ~~ markers back](docs/screenshots/rich-markdown-reveal.png)
 
 The same explorer sits beside a thread, pinned to that thread's workspace:
 
@@ -75,7 +76,7 @@ contents are read when the message is sent:
 | Find in file | Toolbar button or Mod-F — CodeMirror's panel, with match case, regex, whole word, and replace |
 | Go to line | Toolbar button |
 | Markdown preview with Mermaid | Default view for `.md`/`.markdown` files; the toolbar toggle switches to the source and back |
-| Rich markdown editing (WYSIWYG) | In the editor, `.md`/`.markdown` files draw their formatting — headings, bold/italic/strikethrough, inline code, links, quotes, code blocks, rules — instead of the `#`/`**`/backticks around it. The caret's own line is shown as source, so markup is always editable; the toolbar toggle (persisted) switches back to plain source |
+| Rich markdown editing (WYSIWYG) | In the editor, `.md`/`.markdown` files draw their formatting — headings, bold/italic/strikethrough, inline code, links, quotes, code blocks, rules — instead of the `#`/`**`/backticks around it, and a formatting toolbar (paragraph style, bold, italic, strikethrough, inline code, bullet/numbered/task list, quote, code block, link, divider) edits that Markdown for you. Only the element the caret is inside shows its source, so the rest of the document stays rendered while you fix a marker; the toolbar toggle (persisted) returns the whole file to plain source |
 | HTML preview | Default view for `.html`/`.htm`: the file renders in a sandboxed iframe, so its scripts, forms and dialogs work while the page stays away from the editor, the workspace, and BB. The toolbar toggle switches to the source and back |
 | Copy file contents | Toolbar button |
 | Copy file path | Toolbar button and tree context menu |

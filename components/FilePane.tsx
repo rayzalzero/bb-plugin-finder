@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CodeEditor, type CodeEditorHandle } from "./CodeEditor";
 import { PaneCentered, PaneNotice, PaneToolbarButton } from "./FilePaneChrome";
+import { MarkdownToolbar } from "./MarkdownToolbar";
+import type { MarkdownFormatState } from "@/lib/markdown-format";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -119,6 +121,7 @@ export function FilePane({
     copy: () => {},
     cut: () => {},
     paste: () => {},
+    format: () => {},
   }).current;
   const [goToLineOpen, setGoToLineOpen] = useState(false);
   const [goToLineValue, setGoToLineValue] = useState("");
@@ -126,6 +129,8 @@ export function FilePane({
   const [selection, setSelection] = useState<LineRange | null>(null);
   /** True while the preview holds a non-collapsed DOM selection of its own. */
   const [previewSelected, setPreviewSelected] = useState(false);
+  /** What the toolbar's buttons should show as active for the caret. */
+  const [formatState, setFormatState] = useState<MarkdownFormatState | null>(null);
   /** The rendered-markdown container, for reading a DOM selection out of it. */
   const previewRef = useRef<HTMLDivElement | null>(null);
 
@@ -171,6 +176,7 @@ export function FilePane({
   useEffect(() => {
     setSelection(null);
     setPreviewSelected(false);
+    setFormatState(null);
   }, [path, mode]);
 
   // A rendered markdown preview is read-only, so the editor's selection callback
@@ -465,6 +471,14 @@ export function FilePane({
         </PaneNotice>
       ) : null}
 
+      {isMarkdown && isText && mode === "edit" ? (
+        <MarkdownToolbar
+          state={formatState}
+          disabled={text === null}
+          onCommand={(command) => handle.format(command)}
+        />
+      ) : null}
+
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div className="min-h-0 flex-1 overflow-hidden">
@@ -519,6 +533,8 @@ export function FilePane({
                 readOnly={false}
                 lineWrap={lineWrap}
                 richMarkdown={isMarkdown && richMarkdown}
+                markdownEditing={isMarkdown}
+                onFormatStateChange={setFormatState}
                 theme={theme}
                 onChange={(next) => onChangeDraft(path, next)}
                 onSave={() => onSave(path)}

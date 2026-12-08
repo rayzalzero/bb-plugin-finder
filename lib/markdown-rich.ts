@@ -69,11 +69,12 @@ class RuleWidget extends WidgetType {
 }
 
 /**
- * The source span of the line(s) the user is editing. A range that ends at the
- * start of a line — the selection after Shift-Down — still means the line above,
- * the same rule `selectedLines` in `CodeEditor` uses.
+ * The line(s) the user is editing. A range that ends at the start of a line —
+ * the selection after Shift-Down — still means the line above, the same rule
+ * `selectedLines` in `CodeEditor` uses. Used for whole-line markup, whose
+ * markers must not collapse while the caret sits anywhere on them.
  */
-function revealedLines(state: EditorState): ReadonlyArray<readonly [number, number]> {
+function activeLines(state: EditorState): ReadonlyArray<readonly [number, number]> {
   return state.selection.ranges.map((range) => {
     const start = state.doc.lineAt(range.from);
     const end = state.doc.lineAt(range.to > range.from ? range.to - 1 : range.to);
@@ -86,11 +87,20 @@ function buildDecorations(view: EditorView): DecorationSet {
   const doc = state.doc;
   // Nothing is revealed while the editor is not focused: switching to the
   // editor and finding the first heading already drawn is the point of the
-  // mode, and the first keystroke focuses the view and brings its line back.
-  const revealed = view.hasFocus ? revealedLines(state) : [];
+  // mode, and the first keystroke focuses the view and brings its element back.
+  const selections = view.hasFocus ? state.selection.ranges.map((range) => [range.from, range.to] as const) : [];
+  const revealed = view.hasFocus ? activeLines(state) : [];
   const ranges: Range<Decoration>[] = [];
 
+  /**
+   * Whether the caret or selection is inside `[from, to)` — touching a boundary
+   * does not count, so typing just after a completed `**bold**` keeps it drawn.
+   */
   const revealedIn = (from: number, to: number): boolean =>
+    selections.some(([start, end]) => start < to && end > from);
+
+  /** Whether a selection sits anywhere on the line span, boundaries included. */
+  const lineActive = (from: number, to: number): boolean =>
     revealed.some(([start, end]) => from <= end && to >= start);
 
   const hide = (from: number, to: number): void => {
@@ -110,7 +120,7 @@ function buildDecorations(view: EditorView): DecorationSet {
    * collapsed, so the markup comes back the moment it is being edited.
    */
   const hideMarkupLine = (from: number, to: number): void => {
-    if (revealedIn(from, to)) return;
+    if (lineActive(from, to)) return;
     hide(from, to);
     ranges.push(line("cm-md-collapsed").range(from));
   };
@@ -131,10 +141,11 @@ function buildDecorations(view: EditorView): DecorationSet {
       const firstLine = doc.lineAt(node.from);
       const lastLine = doc.lineAt(node.to);
 
-      // A node that lives on one line and touches the caret's line is shown
-      // as source, subtree included: that is what makes `**` and `#` editable.
-      // Block nodes are multi-line and keep their own styling while the caret
-      // is inside them — only the exact markers of other lines get hidden.
+      // A node the caret is inside is shown as source, subtree included: that
+      // is what makes `**` and `#` editable. Block nodes are multi-line and
+      // keep their own styling (a quote stays a quote) while the caret is in
+      // them; only the exact markers of other elements get hidden, so the rest
+      // of a line keeps its formatting while a neighbouring word is edited.
       if (firstLine.number === lastLine.number && revealedIn(node.from, node.to)) {
         return false;
       }
