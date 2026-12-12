@@ -56,6 +56,8 @@ export interface ExplorerProps {
   onRefresh(): void;
   /** Switch the pane from the file tree to the content search. */
   onOpenSearch(): void;
+  /** False while only root + expanded folders are loaded and the full walk is finishing. */
+  complete?: boolean;
   outline: OutlineStateProps;
   /** Relative path -> change kind; null or empty hides every git badge. */
   changes?: ReadonlyMap<string, ChangeKind> | null;
@@ -122,6 +124,7 @@ export function Explorer({
   onUpload,
   onRefresh,
   onOpenSearch,
+  complete = true,
   outline,
   changes = null,
   origins = null,
@@ -262,7 +265,13 @@ export function Explorer({
       <div className="min-h-0 flex-1 overflow-auto pb-2" role="tree" aria-label="Finder">
         {rows.length === 0 ? (
           <p className="px-3 py-2 text-xs text-muted-foreground">
-            {filtering ? `No match for “${filter}”.` : "No files."}
+            {filtering
+              ? complete
+                ? `No match for “${filter}”.`
+                : "Loading remaining folders…"
+              : complete
+                ? "No files."
+                : "Loading…"}
           </p>
         ) : null}
 
@@ -373,6 +382,12 @@ export function Explorer({
             </ContextMenu>
           );
         })}
+
+        {filtering && !complete && rows.length > 0 ? (
+          <p className="px-3 py-1.5 text-[10px] text-muted-foreground">
+            Loading remaining folders…
+          </p>
+        ) : null}
       </div>
 
       {pending === null ? null : (
@@ -435,7 +450,7 @@ export function Explorer({
         />
         <span className="ml-auto truncate pr-1 text-[10px] text-muted-foreground">
           {selectedDirectory === "" ? "root" : selectedDirectory}
-          {` · ${fileCount} files`}
+          {complete ? ` · ${fileCount} files` : ` · ${fileCount}+ files (loading…)`}
         </span>
       </div>
     </div>

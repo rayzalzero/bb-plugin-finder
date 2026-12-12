@@ -101,7 +101,7 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
       Number(readPref(OUTLINE_HEIGHT_KEY, String(DEFAULT_OUTLINE_PX))) || DEFAULT_OUTLINE_PX,
   );
 
-  const tree = useTree(scope, includeHidden);
+  const tree = useTree(scope, includeHidden, expanded);
   const git = useGitChanges(scope);
   // The listing preloads patches only while the change set is small, so the
   // viewer asks for the one file it is showing when it has none.
@@ -206,26 +206,42 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
     return () => window.clearTimeout(timer);
   }, [activeDirty, activeEditable, activePath, activeTab, autosave]);
 
+  const loadDirectory = tree.loadDirectory;
+
   // Reveal a routed file in the tree without collapsing what the user opened.
   useEffect(() => {
     if (routePath === null) return;
     const ancestors = ancestorsOf(routePath);
+    for (const path of ancestors) loadDirectory(path);
     setExpanded((current) => {
       if (ancestors.every((path) => current.has(path))) return current;
       const next = new Set(current);
       for (const path of ancestors) next.add(path);
       return next;
     });
-  }, [routePath]);
+  }, [loadDirectory, routePath]);
 
-  const toggleExpanded = useCallback((path: string) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }, []);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+
+  const toggleExpanded = useCallback(
+    (path: string) => {
+      const opening = !expandedRef.current.has(path);
+      if (opening) loadDirectory(path);
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (next.has(path)) next.delete(path);
+        else next.add(path);
+        return next;
+      });
+    },
+    [loadDirectory],
+  );
+
+  const refreshAll = useCallback(() => {
+    tree.refresh();
+    git.reload();
+  }, [git, tree]);
 
   const openFile = useCallback(
     (path: string) => {
@@ -291,7 +307,7 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
         onToggleTree={() => setIsTreeOpen((current) => !current)}
         isEditorOpen={isEditorOpen}
         onToggleEditor={() => setIsEditorOpen((current) => !current)}
-        onRefresh={tree.refresh}
+        onRefresh={refreshAll}
         tabs={tabs.tabs.map((tab) => ({ path: tab.path, dirty: tab.save.kind !== "clean" }))}
         activePath={tabs.activePath}
         onActivateTab={openFile}
@@ -335,8 +351,9 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
                       uploadDirectory.current = directory;
                       uploadInput.current?.click();
                     }}
-                    onRefresh={tree.refresh}
+                    onRefresh={refreshAll}
                     onOpenSearch={() => setTreeMode("search")}
+                    complete={tree.state.complete}
                     changes={git.files}
                     origins={git.origins}
                     onOpenDiff={setDiffPath}
@@ -575,12 +592,16 @@ function WorkspaceHeader({
           </button>
           <button
             type="button"
-            title="Refresh the folder"
+            title={tree.refreshing ? "Refreshing the folder…" : "Refresh the folder"}
             aria-label="Refresh the folder"
             onClick={onRefresh}
             className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
           >
-            <Icon name="ArrowReloadHorizontal" aria-hidden className="size-3.5" />
+            <Icon
+              name="ArrowReloadHorizontal"
+              aria-hidden
+              className={cn("size-3.5", tree.refreshing && "animate-spin")}
+            />
           </button>
         </div>
       </div>

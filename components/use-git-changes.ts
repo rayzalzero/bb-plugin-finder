@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
-import type { rpcContract } from "../server.js";
+import type { GitChangesResult, rpcContract } from "../server.js";
 import { scopeKey, type ScopeRef } from "@/lib/route";
 import { CHANGED_CHANNEL } from "@/lib/channels";
 import type { ChangeKind } from "@/lib/git-status";
@@ -61,7 +61,7 @@ export function useGitChanges(scope: ScopeRef | null): GitChangesApi {
   scopeKeyRef.current = scopeKey(scope);
 
   const load = useCallback(
-    (target: ScopeRef | null) => {
+    (target: ScopeRef | null, force = false) => {
       // A project checkout has no environment to diff against; the hook submits
       // nothing and the caller shows the plain tree.
       if (target === null) {
@@ -70,61 +70,61 @@ export function useGitChanges(scope: ScopeRef | null): GitChangesApi {
         return;
       }
       const generation = (requestRef.current += 1);
-      setState((current) => ({ ...current, status: "loading", error: null }));
+      setState((current) =>
+        current.status === "ready"
+          ? { ...current, error: null }
+          : { ...current, status: "loading", error: null },
+      );
 
-      void rpc
-        .call("gitChanges", { scope: target })
-        .then((result) => {
-          // A scope switch starts a newer request; its response is the one
-          // that defines the state, so an older in-flight one is dropped.
-          if (requestRef.current !== generation) return;
+      const apply = (
+        result: GitChangesResult,
+        isBackgroundRevalidation: boolean,
+      ) => {
+        // A scope switch starts a newer request; its response is the one
+        // that defines the state, so an older in-flight one is dropped.
+        if (requestRef.current !== generation) return;
 
-          if (result.kind === "available") {
-            const files = new Map<string, ChangeKind>();
-            const origins = new Map<string, "tracked" | "untracked">();
-            const binaries = new Set<string>();
-            for (const file of result.files) {
-              files.set(file.path, file.changeKind);
-              origins.set(file.path, file.origin);
-              if (file.binary) binaries.add(file.path);
-            }
-            const patches = new Map<string, string>();
-            for (const entry of result.patches) {
-              patches.set(entry.path, entry.patch);
-            }
-            setState({
-              status: "ready",
-              files,
-              origins,
-              binaries,
-              patches,
-              shortstat: result.shortstat,
-              error: null,
-            });
-          } else if (result.kind === "not_git") {
-            setState({
-              status: "no-git",
-              files: EMPTY_FILES,
-              origins: EMPTY_ORIGINS,
-              binaries: EMPTY_BINARIES,
-              patches: EMPTY_PATCHES,
-              shortstat: "",
-              error: null,
-            });
-          } else {
-            setState({
-              status: "error",
-              files: EMPTY_FILES,
-              origins: EMPTY_ORIGINS,
-              binaries: EMPTY_BINARIES,
-              patches: EMPTY_PATCHES,
-              shortstat: "",
-              error: result.message,
-            });
+        if (result.kind === "available") {
+          const files = new Map<string, ChangeKind>();
+          const origins = new Map<string, "tracked" | "untracked">();
+          const binaries = new Set<string>();
+          for (const file of result.files) {
+            files.set(file.path, file.changeKind);
+            origins.set(file.path, file.origin);
+            if (file.binary) binaries.add(file.path);
           }
-        })
-        .catch((cause: unknown) => {
-          if (requestRef.current !== generation) return;
+          const patches = new Map<string, string>();
+          for (const entry of result.patches) {
+            patches.set(entry.path, entry.patch);
+          }
+          setState({
+            status: "ready",
+            files,
+            origins,
+            binaries,
+            patches,
+            shortstat: result.shortstat,
+            error: null,
+          });
+          if (!isBackgroundRevalidation && result.stale === true) {
+            void rpc
+              .call("gitChanges", { scope: target, force: true })
+              .then((fresh) => apply(fresh, true))
+              .catch(() => {
+                // Keep the already-shown cached badges if a silent refresh fails.
+              });
+          }
+        } else if (result.kind === "not_git") {
+          setState({
+            status: "no-git",
+            files: EMPTY_FILES,
+            origins: EMPTY_ORIGINS,
+            binaries: EMPTY_BINARIES,
+            patches: EMPTY_PATCHES,
+            shortstat: "",
+            error: null,
+          });
+        } else if (!isBackgroundRevalidation) {
           setState({
             status: "error",
             files: EMPTY_FILES,
@@ -132,8 +132,29 @@ export function useGitChanges(scope: ScopeRef | null): GitChangesApi {
             binaries: EMPTY_BINARIES,
             patches: EMPTY_PATCHES,
             shortstat: "",
-            error: cause instanceof Error ? cause.message : String(cause),
+            error: result.message,
           });
+        }
+      };
+
+      void rpc
+        .call("gitChanges", { scope: target, ...(force ? { force: true } : {}) })
+        .then((result) => apply(result, false))
+        .catch((cause: unknown) => {
+          if (requestRef.current !== generation) return;
+          setState((current) =>
+            current.status === "ready"
+              ? current
+              : {
+                  status: "error",
+                  files: EMPTY_FILES,
+                  origins: EMPTY_ORIGINS,
+                  binaries: EMPTY_BINARIES,
+                  patches: EMPTY_PATCHES,
+                  shortstat: "",
+                  error: cause instanceof Error ? cause.message : String(cause),
+                },
+          );
         });
     },
     [rpc],
@@ -151,7 +172,7 @@ export function useGitChanges(scope: ScopeRef | null): GitChangesApi {
   }, [currentKey, load]);
 
   const reload = useCallback(() => {
-    load(scopeRef.current);
+    load(scopeRef.current, true);
   }, [load]);
 
   useRealtime(CHANGED_CHANNEL, (payload) => {

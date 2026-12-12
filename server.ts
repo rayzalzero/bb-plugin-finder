@@ -5,7 +5,7 @@ import { z } from "zod";
 import { resolveWithinRoot } from "./lib/paths.js";
 import { CHANGED_CHANNEL } from "./lib/channels.js";
 import { utf8Head } from "./lib/text.js";
-import { dirnameOf, normalizeRelative } from "./lib/relpath.js";
+import { ancestorsOf, dirnameOf, normalizeRelative } from "./lib/relpath.js";
 import { formatLineRange, mentionId, parseMentionId, sliceLineRange } from "./lib/mention.js";
 import type { FlatEntry } from "./lib/tree.js";
 import { extensionOf } from "./lib/file-kind.js";
@@ -19,6 +19,19 @@ import {
 /** BB's own recursive listing is capped at 10k; a local walk gets more room. */
 const LOCAL_ENTRY_LIMIT = 40_000;
 const REMOTE_ENTRY_LIMIT = 10_000;
+
+/**
+ * How many directories `walkLocal` reads at once. Measured against a 1.3k-dir
+ * workspace on WSL2 `/mnt/c` (9p): serial took ~6.8 s, 16 concurrent took
+ * ~1.2 s, and 32 regressed to ~1.6 s due to bridge contention.
+ */
+const WALK_CONCURRENCY = 16;
+
+/** How long a cached workspace listing or git status stays fresh before revalidating. */
+const TREE_CACHE_TTL_MS = 30_000;
+const GIT_CHANGES_CACHE_TTL_MS = 30_000;
+/** Bound memory on long-running servers that browse many workspaces. */
+const MAX_CACHED_WORKSPACES = 24;
 
 /** Text past this is shown read-only — an editor stops being usable long before. */
 const MAX_EDITABLE_BYTES = 4 * 1024 * 1024;
@@ -124,6 +137,39 @@ const readResultSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+const gitChangesOutputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("available"),
+    shortstat: z.string(),
+    mergeBaseRef: z.string().nullable(),
+    truncated: z.boolean(),
+    stale: z.boolean().optional(),
+    files: z.array(
+      z.object({
+        path: z.string(),
+        changeKind: z.enum([
+          "added",
+          "copied",
+          "deleted",
+          "modified",
+          "renamed",
+          "type_changed",
+        ]),
+        origin: z.enum(["tracked", "untracked"]),
+        additions: z.number(),
+        deletions: z.number(),
+        binary: z.boolean(),
+        previousPath: z.string().nullable(),
+      }),
+    ),
+    patches: z.array(z.object({ path: z.string(), patch: z.string() })),
+  }),
+  z.object({ kind: z.literal("not_git") }),
+  z.object({ kind: z.literal("unavailable"), message: z.string() }),
+]);
+
+export type GitChangesResult = z.infer<typeof gitChangesOutputSchema>;
+
 /** What `read` returns: the file as text, as an inline image, or as neither. */
 export type ReadResult = z.infer<typeof readResultSchema>;
 
@@ -139,12 +185,50 @@ export const rpcContract = defineRpcContract({
     }),
   },
   tree: {
-    input: z.object({ scope: scopeSchema, includeHidden: z.boolean() }).strict(),
+    input: z
+      .object({
+        scope: scopeSchema,
+        includeHidden: z.boolean(),
+        /** Directories already expanded in the UI; read eagerly on a cold local miss. */
+        expanded: z.array(z.string()).optional(),
+      })
+      .strict(),
     output: z.object({
       scope: resolvedScopeSchema,
       entries: z.array(entrySchema),
       truncated: z.boolean(),
       listing: z.enum(["local", "remote"]),
+      /** False when only the root + expanded folders were read and a full walk is running. */
+      complete: z.boolean(),
+      /** True when served from an expired cache entry that should be revalidated in the background. */
+      stale: z.boolean(),
+    }),
+  },
+  treeFull: {
+    input: z
+      .object({
+        scope: scopeSchema,
+        includeHidden: z.boolean(),
+        force: z.boolean().optional(),
+      })
+      .strict(),
+    output: z.object({
+      scope: resolvedScopeSchema,
+      entries: z.array(entrySchema),
+      truncated: z.boolean(),
+      listing: z.enum(["local", "remote"]),
+    }),
+  },
+  listDir: {
+    input: z
+      .object({
+        scope: scopeSchema,
+        directory: z.string(),
+        includeHidden: z.boolean(),
+      })
+      .strict(),
+    output: z.object({
+      entries: z.array(entrySchema),
     }),
   },
   read: {
@@ -256,36 +340,13 @@ export const rpcContract = defineRpcContract({
     output: z.object({ written: z.array(z.string()) }),
   },
   gitChanges: {
-    input: z.object({ scope: scopeSchema }).strict(),
-    output: z.discriminatedUnion("kind", [
-      z.object({
-        kind: z.literal("available"),
-        shortstat: z.string(),
-        mergeBaseRef: z.string().nullable(),
-        truncated: z.boolean(),
-        files: z.array(
-          z.object({
-            path: z.string(),
-            changeKind: z.enum([
-              "added",
-              "copied",
-              "deleted",
-              "modified",
-              "renamed",
-              "type_changed",
-            ]),
-            origin: z.enum(["tracked", "untracked"]),
-            additions: z.number(),
-            deletions: z.number(),
-            binary: z.boolean(),
-            previousPath: z.string().nullable(),
-          }),
-        ),
-        patches: z.array(z.object({ path: z.string(), patch: z.string() })),
-      }),
-      z.object({ kind: z.literal("not_git") }),
-      z.object({ kind: z.literal("unavailable"), message: z.string() }),
-    ]),
+    input: z
+      .object({
+        scope: scopeSchema,
+        force: z.boolean().optional(),
+      })
+      .strict(),
+    output: gitChangesOutputSchema,
   },
   /**
    * One file's patch, fetched when `gitChanges` returned the status without it.
@@ -313,37 +374,148 @@ export default function plugin(bb: BbPluginApi) {
     },
   });
 
-  async function excludedNames(): Promise<Set<string>> {
+  async function excludedConfig(): Promise<{ names: Set<string>; key: string }> {
     const { excludedDirectories } = await settings.get();
-    const names = excludedDirectories
+    const list = excludedDirectories
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "" && !line.includes("/"));
-    return new Set(names);
+    const unique = [...new Set(list)].sort();
+    return { names: new Set(unique), key: unique.join("\n") };
   }
 
   let cachedLocalHostId: string | null = null;
 
-  /**
-   * The mention menu's cached listing per workspace, and how long it lives.
-   * `search` runs on every keystroke, so one walk of the workspace serves a
-   * burst of them; a write drops the entry through `publishChanged`.
-   */
-  const mentionListings = new Map<string, { at: number; entries: FlatEntry[] }>();
-  const MENTION_LISTING_TTL_MS = 10_000;
+  interface ListingResult {
+    entries: FlatEntry[];
+    truncated: boolean;
+    listing: "local" | "remote";
+  }
+
+  interface ListingCacheEntry extends ListingResult {
+    at: number;
+    rootKey: string;
+    includeHidden: boolean;
+  }
+
+  interface InFlightListing {
+    startedAt: number;
+    promise: Promise<ListingResult>;
+  }
 
   /**
-   * Announce a workspace change: forget what the mention menu knew about that
-   * workspace, so it cannot offer a file that just moved, then signal every
-   * open tree over realtime.
+   * Unified workspace listing cache shared across the file tree, content
+   * search, `@`-mentions, and CLI. Keyed by `(hostId, root, includeHidden,
+   * excludedKey)` so a thread and its environment share one walk, and changing
+   * the exclusion setting never serves stale entries.
+   */
+  const listingCache = new Map<string, ListingCacheEntry>();
+  const inFlightListings = new Map<string, InFlightListing>();
+  const lastStructureMutationAt = new Map<string, number>();
+
+  interface GitChangesCacheEntry {
+    at: number;
+    result: GitChangesResult;
+  }
+
+  const gitChangesCache = new Map<string, GitChangesCacheEntry>();
+  const inFlightGitChanges = new Map<
+    string,
+    { startedAt: number; promise: Promise<GitChangesResult> }
+  >();
+  const lastGitMutationAt = new Map<string, number>();
+
+  function rootKeyOf(scope: Pick<ResolvedScope, "hostId" | "root">): string {
+    return `${scope.hostId}\u0000${scope.root}`;
+  }
+
+  function listingCacheKey(
+    scope: Pick<ResolvedScope, "hostId" | "root">,
+    includeHidden: boolean,
+    excludedKey: string,
+  ): string {
+    return `${rootKeyOf(scope)}\u0000${includeHidden ? "1" : "0"}\u0000${excludedKey}`;
+  }
+
+  function putBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
+    if (map.has(key)) map.delete(key);
+    map.set(key, value);
+    while (map.size > MAX_CACHED_WORKSPACES) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  }
+
+  function isPathHidden(relativePath: string): boolean {
+    return relativePath.split("/").some((segment) => segment.startsWith("."));
+  }
+
+  /**
+   * Apply a structural mutation optimistically to cached listings for this
+   * workspace and mark them stale (`at = 0`), so an immediate reopen reflects
+   * the edit right away while still revalidating against disk in the background.
+   */
+  function markStructureChanged(
+    resolved: ResolvedScope,
+    patch?:
+      | { op: "add"; entries: FlatEntry[] }
+      | { op: "remove"; path: string }
+      | { op: "rename"; from: string; to: string },
+  ): void {
+    const rk = rootKeyOf(resolved);
+    lastStructureMutationAt.set(rk, Date.now());
+    for (const entry of listingCache.values()) {
+      if (entry.rootKey !== rk) continue;
+      entry.at = 0;
+      if (patch === undefined) continue;
+      if (patch.op === "add") {
+        const existing = new Set(entry.entries.map((item) => item.path));
+        for (const added of patch.entries) {
+          if (!entry.includeHidden && isPathHidden(added.path)) continue;
+          if (!existing.has(added.path)) {
+            entry.entries = [...entry.entries, added];
+            existing.add(added.path);
+          }
+        }
+      } else if (patch.op === "remove") {
+        const prefix = `${patch.path}/`;
+        entry.entries = entry.entries.filter(
+          (item) => item.path !== patch.path && !item.path.startsWith(prefix),
+        );
+      } else if (patch.op === "rename") {
+        const prefix = `${patch.from}/`;
+        entry.entries = entry.entries.map((item) => {
+          if (item.path === patch.from) return { ...item, path: patch.to };
+          if (item.path.startsWith(prefix)) {
+            return { ...item, path: `${patch.to}/${item.path.slice(prefix.length)}` };
+          }
+          return item;
+        });
+      }
+    }
+  }
+
+  function invalidateGitCache(environmentId: string | null): void {
+    if (environmentId === null) return;
+    lastGitMutationAt.set(environmentId, Date.now());
+    gitChangesCache.delete(environmentId);
+  }
+
+  /**
+   * Announce a workspace change over realtime. Content-only saves (`kind:
+   * "content"`) refresh open tabs and git badges without forcing every open
+   * tree to re-walk the workspace.
    */
   function publishChanged(
     scope: Scope,
-    path: string,
+    resolved: ResolvedScope,
+    changedPath: string,
+    kind: "content" | "structure",
     extra?: { from?: string; sha256?: string },
   ): void {
-    mentionListings.delete(`${scope.kind}:${scope.id}`);
-    bb.realtime.publish(CHANGED_CHANNEL, { scope, path, ...extra });
+    invalidateGitCache(resolved.environmentId);
+    bb.realtime.publish(CHANGED_CHANNEL, { scope, path: changedPath, kind, ...extra });
   }
 
   /**
@@ -465,10 +637,10 @@ export default function plugin(bb: BbPluginApi) {
   }
 
   /**
-   * A recursive listing of a directory on this machine. BB's own `listPaths`
-   * silently drops the dependency directories it excludes, and a local walk is
-   * both faster and able to honour the plugin's own exclusion list. Breadth
-   * first, so a workspace larger than the cap keeps its shallow part.
+   * A parallel breadth-first listing of a directory on this machine. Reading up
+   * to `WALK_CONCURRENCY` directories at once cuts cross-filesystem latency
+   * (such as WSL2 `/mnt/c`) dramatically while keeping shallow directories first
+   * if the workspace hits `LOCAL_ENTRY_LIMIT`.
    */
   async function walkLocal(
     root: string,
@@ -483,55 +655,182 @@ export default function plugin(bb: BbPluginApi) {
     // A cursor rather than `shift()`: the queue holds one entry per directory,
     // and shifting a 20k-entry array is quadratic.
     let head = 0;
+    let active = 0;
+    let rootError: unknown = null;
 
-    while (head < queue.length) {
-      const current = queue[head];
-      head += 1;
-      if (current === undefined) break;
-      let dirents;
-      try {
-        dirents = await readdir(current.absolute, { withFileTypes: true });
-      } catch (error) {
-        // The root failing is fatal — a workspace deleted underneath BB must
-        // not be reported as an empty one. A subdirectory failing is not: the
-        // rest of the tree is still worth returning.
-        if (current.prefix === "") throw error;
-        bb.log.warn(
-          `skipped ${current.absolute}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        continue;
-      }
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (rootError !== null) reject(rootError);
+        else resolve();
+      };
 
-      for (const dirent of dirents) {
-        const name = dirent.name;
-        if (excluded.has(name)) continue;
-        if (!includeHidden && name.startsWith(".")) continue;
-        if (dirent.isSymbolicLink()) continue;
-        const relative = current.prefix === "" ? name : `${current.prefix}/${name}`;
-        if (dirent.isDirectory()) {
-          if (entries.length >= LOCAL_ENTRY_LIMIT) {
-            truncated = true;
-            return { entries, truncated };
-          }
-          entries.push({ path: relative, kind: "directory" });
-          queue.push({ absolute: path.join(current.absolute, name), prefix: relative });
-        } else if (dirent.isFile()) {
-          if (entries.length >= LOCAL_ENTRY_LIMIT) {
-            truncated = true;
-            return { entries, truncated };
-          }
-          entries.push({ path: relative, kind: "file" });
+      const pump = () => {
+        if (settled) return;
+        while (
+          active < WALK_CONCURRENCY &&
+          head < queue.length &&
+          !truncated &&
+          rootError === null
+        ) {
+          const current = queue[head];
+          head += 1;
+          if (current === undefined) break;
+          active += 1;
+
+          readdir(current.absolute, { withFileTypes: true })
+            .then((dirents) => {
+              if (truncated || rootError !== null) return;
+              for (const dirent of dirents) {
+                const name = dirent.name;
+                if (excluded.has(name)) continue;
+                if (!includeHidden && name.startsWith(".")) continue;
+                if (dirent.isSymbolicLink()) continue;
+                const relative = current.prefix === "" ? name : `${current.prefix}/${name}`;
+                if (dirent.isDirectory()) {
+                  if (entries.length >= LOCAL_ENTRY_LIMIT) {
+                    truncated = true;
+                    return;
+                  }
+                  entries.push({ path: relative, kind: "directory" });
+                  queue.push({ absolute: path.join(current.absolute, name), prefix: relative });
+                } else if (dirent.isFile()) {
+                  if (entries.length >= LOCAL_ENTRY_LIMIT) {
+                    truncated = true;
+                    return;
+                  }
+                  entries.push({ path: relative, kind: "file" });
+                }
+              }
+            })
+            .catch((error: unknown) => {
+              // The root failing is fatal — a workspace deleted underneath BB must
+              // not be reported as an empty one. A subdirectory failing is not:
+              // the rest of the tree is still worth returning.
+              if (current.prefix === "") {
+                rootError = error;
+                return;
+              }
+              bb.log.warn(
+                `skipped ${current.absolute}: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            })
+            .finally(() => {
+              active -= 1;
+              if (rootError !== null && active === 0) {
+                finish();
+              } else if (active === 0 && (head >= queue.length || truncated)) {
+                finish();
+              } else {
+                pump();
+              }
+            });
         }
-      }
-    }
+
+        if (active === 0 && (head >= queue.length || truncated || rootError !== null)) {
+          finish();
+        }
+      };
+
+      pump();
+    });
+
     return { entries, truncated };
   }
 
-  async function listEntries(
+  /**
+   * Read only a specific set of local directories (one level each) in parallel.
+   * Used to show the root + previously expanded folders in milliseconds while
+   * the full recursive walk runs in the background, and to open a clicked folder
+   * on demand before that walk finishes.
+   */
+  async function readDirectoriesLocal(
+    root: string,
+    directories: readonly string[],
+    includeHidden: boolean,
+    excluded: ReadonlySet<string>,
+    includeRootAndAncestors: boolean,
+  ): Promise<FlatEntry[]> {
+    const targetSet = new Set<string>();
+    if (includeRootAndAncestors) targetSet.add("");
+
+    const allowed = (rel: string): boolean => {
+      if (rel === "") return true;
+      const segments = rel.split("/");
+      for (const segment of segments) {
+        if (excluded.has(segment)) return false;
+        if (!includeHidden && segment.startsWith(".")) return false;
+      }
+      return true;
+    };
+
+    for (const raw of directories) {
+      let rel: string;
+      try {
+        rel = normalizeRelative(raw);
+        // Confine every caller-supplied directory within the workspace root.
+        resolveWithinRoot(root, rel);
+      } catch {
+        continue;
+      }
+      if (!allowed(rel)) continue;
+      if (includeRootAndAncestors && rel !== "") {
+        for (const ancestor of ancestorsOf(rel)) {
+          if (allowed(ancestor)) targetSet.add(ancestor);
+        }
+      }
+      targetSet.add(rel);
+    }
+
+    const targets = [...targetSet];
+    const seen = new Set<string>();
+    const entries: FlatEntry[] = [];
+    let cursor = 0;
+
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const rel = targets[cursor];
+        cursor += 1;
+        if (rel === undefined) return;
+        const absolute = resolveWithinRoot(root, rel);
+        let dirents;
+        try {
+          dirents = await readdir(absolute, { withFileTypes: true });
+        } catch (error) {
+          if (rel === "" && includeRootAndAncestors) throw error;
+          continue;
+        }
+        for (const dirent of dirents) {
+          const name = dirent.name;
+          if (excluded.has(name)) continue;
+          if (!includeHidden && name.startsWith(".")) continue;
+          if (dirent.isSymbolicLink()) continue;
+          const childRel = rel === "" ? name : `${rel}/${name}`;
+          if (seen.has(childRel)) continue;
+          if (dirent.isDirectory()) {
+            seen.add(childRel);
+            entries.push({ path: childRel, kind: "directory" });
+          } else if (dirent.isFile()) {
+            seen.add(childRel);
+            entries.push({ path: childRel, kind: "file" });
+          }
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(WALK_CONCURRENCY, targets.length) }, worker),
+    );
+    return entries;
+  }
+
+  async function listEntriesUncached(
     scope: ResolvedScope,
     includeHidden: boolean,
-  ): Promise<{ entries: FlatEntry[]; truncated: boolean; listing: "local" | "remote" }> {
-    const excluded = await excludedNames();
+    excluded: ReadonlySet<string>,
+  ): Promise<ListingResult> {
     if (scope.isLocal) {
       try {
         const walked = await walkLocal(scope.root, includeHidden, excluded);
@@ -562,6 +861,66 @@ export default function plugin(bb: BbPluginApi) {
       truncated: result.truncated,
       listing: "remote",
     };
+  }
+
+  /**
+   * Fetch a full workspace listing through the shared cache and in-flight
+   * coalescing table so concurrent callers share one walk.
+   */
+  async function listEntries(
+    scope: ResolvedScope,
+    includeHidden: boolean,
+    options?: { force?: boolean },
+  ): Promise<ListingResult> {
+    const force = options?.force === true;
+    const { names: excluded, key: excludedKey } = await excludedConfig();
+    const key = listingCacheKey(scope, includeHidden, excludedKey);
+    const rk = rootKeyOf(scope);
+    const now = Date.now();
+
+    if (!force) {
+      const cached = listingCache.get(key);
+      if (cached !== undefined && now - cached.at < TREE_CACHE_TTL_MS) {
+        return {
+          entries: cached.entries,
+          truncated: cached.truncated,
+          listing: cached.listing,
+        };
+      }
+      const existing = inFlightListings.get(key);
+      if (existing !== undefined) return await existing.promise;
+    } else {
+      const existing = inFlightListings.get(key);
+      const lastMutation = lastStructureMutationAt.get(rk) ?? 0;
+      if (
+        existing !== undefined &&
+        existing.startedAt >= lastMutation &&
+        now - existing.startedAt < 500
+      ) {
+        return await existing.promise;
+      }
+    }
+
+    const startedAt = Date.now();
+    const promise = listEntriesUncached(scope, includeHidden, excluded).then((result) => {
+      const mutatedDuringWalk = (lastStructureMutationAt.get(rk) ?? 0) > startedAt;
+      putBounded(listingCache, key, {
+        ...result,
+        at: mutatedDuringWalk ? 0 : Date.now(),
+        rootKey: rk,
+        includeHidden,
+      });
+      return result;
+    });
+
+    const entry: InFlightListing = { startedAt, promise };
+    inFlightListings.set(key, entry);
+    void promise.finally(() => {
+      if (inFlightListings.get(key) === entry) {
+        inFlightListings.delete(key);
+      }
+    });
+    return await promise;
   }
 
   async function requireScope(scope: Scope): Promise<ResolvedScope> {
@@ -607,15 +966,90 @@ export default function plugin(bb: BbPluginApi) {
       return { workspaces, defaultRef: workspaces[0]?.ref ?? null };
     },
 
-    async tree({ scope, includeHidden }) {
+    async tree({ scope, includeHidden, expanded }) {
       const resolved = await requireScope(scope);
+      const { names: excluded, key: excludedKey } = await excludedConfig();
+      const key = listingCacheKey(resolved, includeHidden, excludedKey);
+      const cached = listingCache.get(key);
+
+      if (cached !== undefined) {
+        const stale = Date.now() - cached.at >= TREE_CACHE_TTL_MS;
+        return {
+          scope: resolved,
+          entries: cached.entries,
+          truncated: cached.truncated,
+          listing: cached.listing,
+          complete: true,
+          stale,
+        };
+      }
+
+      // Cold cache on a local workspace: read only the root + already-expanded
+      // folders so the tree paints in milliseconds, and kick off the full
+      // parallel walk right away so the client's `treeFull` joins it in flight.
+      if (resolved.isLocal) {
+        try {
+          const shallow = await readDirectoriesLocal(
+            resolved.root,
+            expanded ?? [],
+            includeHidden,
+            excluded,
+            true,
+          );
+          void listEntries(resolved, includeHidden).catch((error: unknown) => {
+            bb.log.warn(
+              `background walk of ${resolved.root} failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+          return {
+            scope: resolved,
+            entries: shallow,
+            truncated: false,
+            listing: "local" as const,
+            complete: false,
+            stale: false,
+          };
+        } catch (error) {
+          bb.log.warn(
+            `shallow local read of ${resolved.root} failed (${error instanceof Error ? error.message : String(error)}); falling back to full listing`,
+          );
+        }
+      }
+
       const listed = await listEntries(resolved, includeHidden);
       return {
         scope: resolved,
         entries: listed.entries,
         truncated: listed.truncated,
         listing: listed.listing,
+        complete: true,
+        stale: false,
       };
+    },
+
+    async treeFull({ scope, includeHidden, force }) {
+      const resolved = await requireScope(scope);
+      const listed = await listEntries(resolved, includeHidden, { force: force === true });
+      return {
+        scope: resolved,
+        entries: listed.entries,
+        truncated: listed.truncated,
+        listing: listed.listing,
+      };
+    },
+
+    async listDir({ scope, directory, includeHidden }) {
+      const resolved = await requireScope(scope);
+      if (!resolved.isLocal) return { entries: [] };
+      const { names: excluded } = await excludedConfig();
+      const entries = await readDirectoriesLocal(
+        resolved.root,
+        [directory],
+        includeHidden,
+        excluded,
+        false,
+      );
+      return { entries };
     },
 
     async read({ scope, path: relativePath }) {
@@ -679,7 +1113,29 @@ export default function plugin(bb: BbPluginApi) {
       if (result.outcome !== "written") {
         return { outcome: "conflict" as const, currentSha256: result.currentSha256 };
       }
-      publishChanged(scope, normalizeRelative(relativePath), { sha256: result.sha256 });
+      const normalized = normalizeRelative(relativePath);
+      // Saving edits to an existing file does not alter the directory tree;
+      // only treat it as a structural change if the path wasn't in cache yet.
+      let changeKind: "content" | "structure" = "content";
+      const rk = rootKeyOf(resolved);
+      for (const cached of listingCache.values()) {
+        if (cached.rootKey !== rk) continue;
+        if (
+          (!cached.includeHidden && isPathHidden(normalized)) ||
+          cached.entries.some((entry) => entry.path === normalized)
+        ) {
+          continue;
+        }
+        changeKind = "structure";
+        break;
+      }
+      if (changeKind === "structure") {
+        markStructureChanged(resolved, {
+          op: "add",
+          entries: [{ path: normalized, kind: "file" }],
+        });
+      }
+      publishChanged(scope, resolved, normalized, changeKind, { sha256: result.sha256 });
       return {
         outcome: "written" as const,
         sha256: result.sha256,
@@ -722,7 +1178,11 @@ export default function plugin(bb: BbPluginApi) {
           throw new Error(`${relativePath} already exists.`);
         }
       }
-      publishChanged(scope, relativePath);
+      markStructureChanged(resolved, {
+        op: "add",
+        entries: [{ path: relativePath, kind }],
+      });
+      publishChanged(scope, resolved, relativePath, "structure");
       return { path: relativePath };
     },
 
@@ -743,7 +1203,9 @@ export default function plugin(bb: BbPluginApi) {
         destinationPath,
         rootPath: resolved.root,
       });
-      publishChanged(scope, destination, { from: normalizeRelative(relativePath) });
+      const from = normalizeRelative(relativePath);
+      markStructureChanged(resolved, { op: "rename", from, to: destination });
+      publishChanged(scope, resolved, destination, "structure", { from });
       return { path: destination };
     },
 
@@ -759,7 +1221,9 @@ export default function plugin(bb: BbPluginApi) {
         rootPath: resolved.root,
         recursive,
       });
-      publishChanged(scope, normalizeRelative(relativePath));
+      const normalized = normalizeRelative(relativePath);
+      markStructureChanged(resolved, { op: "remove", path: normalized });
+      publishChanged(scope, resolved, normalized, "structure");
       return { ok: true as const };
     },
 
@@ -901,43 +1365,98 @@ export default function plugin(bb: BbPluginApi) {
         });
         if (result.outcome === "written") written.push(relativePath);
       }
-      publishChanged(scope, directory);
+      if (written.length > 0) {
+        markStructureChanged(resolved, {
+          op: "add",
+          entries: written.map((filePath) => ({ path: filePath, kind: "file" as const })),
+        });
+      }
+      publishChanged(scope, resolved, directory, "structure");
       return { written };
     },
 
-    async gitChanges({ scope }) {
+    async gitChanges({ scope, force }) {
       const resolved = await requireScope(scope);
       // A project checkout has no environment, so there is nothing to diff.
       if (resolved.environmentId === null) return { kind: "not_git" as const };
-      const result = await bb.sdk.environments.diffFiles({
-        environmentId: resolved.environmentId,
-        // Not "against a merge base": this is what the agent changed, which the
-        // SDK reports without a base argument.
-        target: "uncommitted",
-      });
-      if (result.outcome === "available") {
-        return {
-          kind: "available" as const,
-          shortstat: result.shortstat,
-          mergeBaseRef: result.mergeBaseRef,
-          truncated: result.truncated,
-          files: result.files.map((file) => ({
-            path: file.path,
-            changeKind: file.changeKind,
-            origin: file.origin,
-            additions: file.additions,
-            deletions: file.deletions,
-            binary: file.binary,
-            previousPath: file.previousPath,
-          })),
-          patches: result.initialPatches.map((patch) => ({
-            path: patch.path,
-            patch: patch.patch,
-          })),
-        };
+      const envId = resolved.environmentId;
+      const now = Date.now();
+
+      if (force !== true) {
+        const cached = gitChangesCache.get(envId);
+        if (cached !== undefined) {
+          const stale = now - cached.at >= GIT_CHANGES_CACHE_TTL_MS;
+          if (cached.result.kind === "available") {
+            return { ...cached.result, stale };
+          }
+          if (!stale) return cached.result;
+        }
+        const existing = inFlightGitChanges.get(envId);
+        if (existing !== undefined) return await existing.promise;
+      } else {
+        const existing = inFlightGitChanges.get(envId);
+        const lastMutation = lastGitMutationAt.get(envId) ?? 0;
+        if (
+          existing !== undefined &&
+          existing.startedAt >= lastMutation &&
+          now - existing.startedAt < 500
+        ) {
+          return await existing.promise;
+        }
       }
-      if (result.outcome === "not_applicable") return { kind: "not_git" as const };
-      return { kind: "unavailable" as const, message: result.failure.message };
+
+      const startedAt = Date.now();
+      const promise: Promise<GitChangesResult> = bb.sdk.environments
+        .diffFiles({
+          environmentId: envId,
+          // Not "against a merge base": this is what the agent changed, which the
+          // SDK reports without a base argument.
+          target: "uncommitted",
+        })
+        .then((result): GitChangesResult => {
+          if (result.outcome === "available") {
+            const output: GitChangesResult = {
+              kind: "available",
+              shortstat: result.shortstat,
+              mergeBaseRef: result.mergeBaseRef,
+              truncated: result.truncated,
+              stale: false,
+              files: result.files.map((file) => ({
+                path: file.path,
+                changeKind: file.changeKind,
+                origin: file.origin,
+                additions: file.additions,
+                deletions: file.deletions,
+                binary: file.binary,
+                previousPath: file.previousPath,
+              })),
+              patches: result.initialPatches.map((patch) => ({
+                path: patch.path,
+                patch: patch.patch,
+              })),
+            };
+            const mutatedDuringDiff = (lastGitMutationAt.get(envId) ?? 0) > startedAt;
+            if (!mutatedDuringDiff) {
+              putBounded(gitChangesCache, envId, { at: Date.now(), result: output });
+            }
+            return output;
+          }
+          if (result.outcome === "not_applicable") {
+            const output: GitChangesResult = { kind: "not_git" };
+            putBounded(gitChangesCache, envId, { at: Date.now(), result: output });
+            return output;
+          }
+          return { kind: "unavailable", message: result.failure.message };
+        });
+
+      const entry = { startedAt, promise };
+      inFlightGitChanges.set(envId, entry);
+      void promise.finally(() => {
+        if (inFlightGitChanges.get(envId) === entry) {
+          inFlightGitChanges.delete(envId);
+        }
+      });
+      return await promise;
     },
 
     async gitFileDiff({ scope, path: relativePath }) {
@@ -968,22 +1487,12 @@ export default function plugin(bb: BbPluginApi) {
   });
 
   /**
-   * `@`-mentions of workspace files in a thread composer. The item id carries
-   * the workspace it came from, because resolution runs at send time with no
-   * ambient route — the message may be sent long after the tree was listed.
-   *
-   * The mention menu calls `search` on every keystroke, and each call would
-   * otherwise walk the whole workspace. One listing per workspace is reused for
-   * a short window instead; a write publishes `CHANGED_CHANNEL`, which drops
-   * the cached entry so the menu cannot offer a file that was just deleted.
+   * `@`-mentions of workspace files in a thread composer. Shares the unified
+   * workspace listing cache with Finder so opening a workspace warms mentions
+   * and typing `@` never triggers a duplicate walk.
    */
-  async function mentionEntries(scope: Scope, resolved: ResolvedScope): Promise<FlatEntry[]> {
-    const key = `${scope.kind}:${scope.id}`;
-    const cached = mentionListings.get(key);
-    const now = Date.now();
-    if (cached !== undefined && now - cached.at < MENTION_LISTING_TTL_MS) return cached.entries;
+  async function mentionEntries(_scope: Scope, resolved: ResolvedScope): Promise<FlatEntry[]> {
     const listed = await listEntries(resolved, false);
-    mentionListings.set(key, { at: now, entries: listed.entries });
     return listed.entries;
   }
 
