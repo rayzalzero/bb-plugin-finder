@@ -91,7 +91,8 @@ measuring the cost.
 ```sh
 npm install
 npm run typecheck      # tsc --noEmit; must be clean before any commit
-npm run build          # bb plugin build → dist/
+npm run build          # bb plugin build → dist/ (prebuild remaps jszip's browser
+                      # entry to the dotless build; see scripts/prepare-jszip.mjs)
 bb plugin install . --yes
 bb plugin reload finder
 bb plugin dev          # rebuild + reload on save
