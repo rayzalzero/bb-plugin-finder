@@ -32,6 +32,13 @@ without leaving BB.
 - An **HTML preview** for `.html`/`.htm`: the page renders in a sandboxed iframe,
   so a generated report or a demo runs its own scripts, forms, and dialogs while
   staying out of the editor, the workspace, and BB.
+- **Office documents open in their own viewer**, modelled on VS Code's Office
+  Viewer: spreadsheets (`.xlsx`, `.xlsm`, `.xls`, `.csv`, `.ods`) open as an
+  editable grid — cell editing, formulas, sheet tabs, undo — and Word documents
+  (`.docx`, `.dotx`) open as a WYSIWYG editor, both saving back through the same
+  conflict-guarded write as text. PowerPoint (`.pptx`, `.pptm`), PDF, and eBook
+  (`.epub`) render slide-by-slide, page-by-page, and paginated. Every viewer is
+  a lazy chunk, so nothing weighs on files that do not need it.
 - Copy the file's contents or its path in one click.
 - **Add a file, or just the selected lines, to the prompt**: it becomes an `@`
   mention whose contents are resolved when the message is sent, so the agent

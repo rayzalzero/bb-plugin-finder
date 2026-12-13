@@ -64,6 +64,7 @@ contents are read when the message is sent:
 | Go to line | Toolbar button |
 | Markdown preview with Mermaid | Default view for `.md`/`.markdown` files; the toolbar toggle switches to the source and back |
 | HTML preview | Default view for `.html`/`.htm`: the file renders in a sandboxed iframe, so its scripts, forms and dialogs work while the page stays away from the editor, the workspace, and BB. The toolbar toggle switches to the source and back |
+| Office documents | `.xlsx`/`.xlsm`/`.xls`/`.csv`/`.ods` open as an editable spreadsheet grid — cell editing, formulas with a formula bar, sheet tabs, undo/redo, copy and paste of ranges, merged cells; `.docx`/`.dotx` open as a WYSIWYG Word editor; `.pptx`/`.pptm`, `.pdf`, and `.epub` render slide-by-slide, page-by-page, and paginated. Modelled on VS Code's Office Viewer. Excel and Word save back through the same compare-and-swap write a text edit uses; every viewer is a lazy chunk, so nothing weighs on files that do not need it |
 | Copy file contents | Toolbar button |
 | Copy file path | Toolbar button and tree context menu |
 | Open a code reference from chat in Finder's editor | Any file reference BB opens (a chat link such as `SingleWAValidationEngine.java:61`, the environment diff panel) renders in this plugin's editor instead of BB's read-only preview — with line targeting, find, edit, and save. Settings → Files controls it per extension: *Automatic* picks this opener, *Built-in preview* switches back. Markdown stays with BB's preview |
@@ -114,6 +115,11 @@ keep separate histories.
   panes), `FileOpenerTab` (the same editor as a BB file tab, for file references
   opened from chat and elsewhere), `FilePaneChrome` (the toolbar/notice/empty-pane
   pieces both panes share), `WorkspacePicker`, and the state hooks.
+- `components/office/` — the office viewers, one lazy chunk each: `OfficeViewer`
+  (the dispatcher and the handle contract the pane flushes on save),
+  `SheetViewer` (a virtualized spreadsheet grid over SheetJS), `WordViewer` (the
+  DOCX WYSIWYG editor), `SlideViewer` (pptx on a canvas), `PdfViewer` (pdf.js),
+  and `EpubViewer` (epub.js).
 - `lib/` — path arithmetic, tree building/filtering/fuzzy ranking, content-search
   matching, the outline extractor (`lib/outline.ts`, which reads CodeMirror's
   syntax tree per language), the unified-patch splitter (`lib/diff-parse.ts`),
@@ -136,6 +142,10 @@ file API. Consequences worth knowing:
 - Every write carries the `sha256` the edit was based on. If an agent changed
   the file underneath you, the save stops with a conflict notice and offers
   Reload or Save again, rather than clobbering the agent's work.
+- Office files round-trip as base64 (`.csv` as text): the viewer owns the
+  document model, a save flushes its serialization through the same
+  compare-and-swap write a text edit uses, and an external change reloads a
+  clean tab the same way.
 - Paths are confined to the workspace root: a `..` segment or an absolute path
   is refused before it reaches the host.
 - The tree refreshes over the plugin's own realtime signal, so a write from
@@ -169,6 +179,12 @@ Set it with `bb plugin config finder set excludedDirectories $'node_modules\n.gi
 - The listing is capped at 40,000 entries locally and 10,000 remotely; the page
   says so when it truncates.
 - Text over 4 MB opens read-only, and inline image previews stop at 2 MB.
+- Office files open up to 16 MB; past that the pane says so. In the spreadsheet
+  grid a formula shows itself until Excel recalculates it (the pane has no
+  calculation engine), and basic formatting survives a round trip while charts,
+  images, and pivot tables do not — the trade VS Code's Office Viewer makes
+  too. PowerPoint, PDF, and eBook are read-only renders, and pdf.js parses on
+  the main thread, so a very large PDF can pause the pane while it loads.
 - Markdown preview is refused past 1,000,000 characters, because the host
   renderer parses the whole document synchronously. Such a file opens in the
   source view instead, and the toolbar's mode button takes it to the editor.

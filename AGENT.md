@@ -7,7 +7,9 @@ code, and follow it over generic habits.
 
 A BB plugin (`bb-plugin-finder`, marketplace id **finder**) that browses, edits,
 and previews the files of a workspace behind a project, an environment, or a
-thread. It registers four frontend surfaces and one CLI command, and reads and
+thread — code, markdown, HTML, images, and office documents (spreadsheets,
+Word, slides, PDF, eBook) in viewers modelled on VS Code's Office Viewer. It
+registers four frontend surfaces and one CLI command, and reads and
 writes files through BB's host-aware file API so a workspace on another machine
 behaves like a local one.
 
@@ -18,6 +20,7 @@ behaves like a local one.
 | `server.ts` | The backend: scope resolution (thread → environment → project), the RPC contract, listing, read/write with compare-and-swap, create/rename/remove/upload, content search, the `@`-mention provider, the `bb finder` CLI, and the `excludedDirectories` setting. |
 | `app.tsx` | The frontend entry: `navPanel` (the Finder page), `threadPanelAction` (the Finder tab beside a thread), `experimental_threadHeaderAction` (the folder toggle), and `fileOpener` (routes BB file references into `FileOpenerTab`). |
 | `components/` | `Workspace` is the shell and layout. `Explorer` is the tree and its context menu. `OutlinePanel` is the symbol tree under it. `ChangesList` is the uncommitted change set and `DiffView` one file's diff (unified or split). `FilePane`/`FileView`/`FileOpenerTab` render a file; `CodeEditor` is CodeMirror; `FilePaneChrome` holds the shared toolbar/notice/empty-pane pieces. The `use-*` files are the state hooks. |
+| `components/office/` | The office viewers, one lazy chunk each: `OfficeViewer` is the dispatcher and defines the handle contract the pane flushes on save; `SheetViewer` is a virtualized spreadsheet grid over SheetJS; `WordViewer` wraps the DOCX WYSIWYG editor; `SlideViewer`, `PdfViewer`, and `EpubViewer` are read-only renders (pptx on a canvas, pdf.js, epub.js). |
 | `lib/` | Pure helpers: path arithmetic (`relpath`, `paths`), tree building and filtering (`tree`), content-search matching (`search`), language detection (`file-kind`), the language→CodeMirror extension map (`editor-language`), the theme bridge (`editor-theme`), the outline extractor (`outline`), the unified-patch splitter (`diff-parse`), the git change presentation (`git-status`), route parsing (`route`), editor preferences (`prefs`), and per-workspace memory (`workspace-state`). |
 | `skills/finder/SKILL.md` | The bundled agent skill: how an agent should call `bb finder` before touching workspace paths. |
 | `PLUGIN_OVERVIEW.md` | The marketplace long-form description. The store shows it verbatim, so treat it as a product surface, not as notes. |
@@ -37,8 +40,9 @@ Break one of these and the plugin is wrong, however well the code reads.
    project checkout keep separate histories.
 4. **The editor's language comes from one table.** `lib/file-kind.ts` maps
    extensions to languages; `lib/editor-language.ts` maps those to CodeMirror
-   extensions; `openableExtensions()` derives from the same table. A file the
-   editor cannot highlight must never be claimed by the `fileOpener` slot.
+   extensions; `openableExtensions()` derives from that table plus the office
+   extension sets. A file neither the editor nor an office viewer can open must
+   never be claimed by the `fileOpener` slot.
 5. **The outline and the highlighting read the same syntax tree.** Never
    re-parse with a second parser or a regex — `lib/outline.ts` walks the tree the
    editor already builds.
@@ -57,6 +61,12 @@ Break one of these and the plugin is wrong, however well the code reads.
    only preloads patches while the change set is small — 388 changed files
    arrive with an empty `patches` array. Anything that renders a diff must go
    through `gitFileDiff` for the one path it shows.
+10. **An office tab saves like a text tab.** The viewer owns the document model
+    and serializes it on demand; the tab's draft is that serialization (base64
+    for a binary office file, text for `.csv`), and a save flushes the viewer
+    before writing so the bytes are the edit on screen. The compare-and-swap
+    hash, the conflict notice, and the auto-reload of a clean tab all come from
+    the text pipeline — do not fork them for office files.
 
 ## Budgets and caps
 
@@ -68,6 +78,7 @@ measuring the cost.
 | `LOCAL_ENTRY_LIMIT` / `REMOTE_ENTRY_LIMIT` | `server.ts` | BB's own recursive listing stops at 10k; a local walk gets 40k. The page says when it truncated. |
 | `MAX_EDITABLE_BYTES` | `server.ts` | Text past 4 MB opens read-only. |
 | `MAX_INLINE_IMAGE_BYTES` | `server.ts` | Inline images round-trip as base64 over RPC. |
+| `MAX_OFFICE_BYTES` | `server.ts` | Office binaries round-trip as base64 over RPC like images, but a deck or an image-heavy document is legitimately far larger; past 16 MB the pane says so instead of transferring what the parser would barely survive. |
 | `SEARCH_MAX_FILES` / `SEARCH_MAX_MATCHES` / `SEARCH_MAX_FILE_BYTES` | `server.ts` | A content search is bounded three ways and reports when it stopped early. |
 | `CLI_READ_MAX_BYTES` | `server.ts` | BB rejects a plugin command whose output passes 1 MiB. |
 | `MARKDOWN_PREVIEW_MAX_CHARS` | `lib/file-kind.ts` | The host markdown renderer parses synchronously with no virtualization. |
