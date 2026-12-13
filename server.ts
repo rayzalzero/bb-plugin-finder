@@ -26,6 +26,39 @@ const MAX_EDITABLE_BYTES = 4 * 1024 * 1024;
 /** Inline images round-trip as base64 through RPC, so keep them modest. */
 const MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024;
 
+/** Office / PDF / eBook preview caps — measured like HTML cap, but for binary. */
+const MAX_OFFICE_BYTES = 15 * 1024 * 1024;
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
+const MAX_EPUB_BYTES = 20 * 1024 * 1024;
+const OFFICE_SPREADSHEET_EDITABLE = new Set(["xlsx", "csv", "ods"]);
+const OFFICE_SPREADSHEET_VIEWONLY = new Set(["xls", "xlsm"]);
+const OFFICE_WORD = new Set(["docx", "dotx"]);
+const OFFICE_POWERPOINT = new Set(["pptx", "pptm"]);
+const OFFICE_PDF = new Set(["pdf"]);
+const OFFICE_EPUB = new Set(["epub"]);
+const OFFICE_ALL = new Set([
+  ...OFFICE_SPREADSHEET_EDITABLE,
+  ...OFFICE_SPREADSHEET_VIEWONLY,
+  ...OFFICE_WORD,
+  ...OFFICE_POWERPOINT,
+  ...OFFICE_PDF,
+  ...OFFICE_EPUB,
+]);
+function officeKindOf(ext: string): "spreadsheet-editable" | "spreadsheet-viewonly" | "word" | "powerpoint" | "pdf" | "epub" | null {
+  if (OFFICE_SPREADSHEET_EDITABLE.has(ext)) return "spreadsheet-editable";
+  if (OFFICE_SPREADSHEET_VIEWONLY.has(ext)) return "spreadsheet-viewonly";
+  if (OFFICE_WORD.has(ext)) return "word";
+  if (OFFICE_POWERPOINT.has(ext)) return "powerpoint";
+  if (OFFICE_PDF.has(ext)) return "pdf";
+  if (OFFICE_EPUB.has(ext)) return "epub";
+  return null;
+}
+function officeCapFor(kind: ReturnType<typeof officeKindOf>): number {
+  if (kind === "pdf") return MAX_PDF_BYTES;
+  if (kind === "epub") return MAX_EPUB_BYTES;
+  return MAX_OFFICE_BYTES;
+}
+
 /** How many files a mention search returns to the composer. */
 const MENTION_SEARCH_LIMIT = 20;
 
@@ -122,6 +155,23 @@ const readResultSchema = z.discriminatedUnion("kind", [
     absolutePath: z.string(),
     reason: z.string(),
   }),
+  z.object({
+    kind: z.literal("office"),
+    officeKind: z.enum([
+      "spreadsheet-editable",
+      "spreadsheet-viewonly",
+      "word",
+      "powerpoint",
+      "pdf",
+      "epub",
+    ]),
+    dataBase64: z.string(),
+    sizeBytes: z.number(),
+    absolutePath: z.string(),
+    sha256: z.string(),
+    editable: z.boolean(),
+    extension: z.string(),
+  }),
 ]);
 
 /** What `read` returns: the file as text, as an inline image, or as neither. */
@@ -163,6 +213,27 @@ export const rpcContract = defineRpcContract({
          * (`null` is deliberately not accepted: BB reads it as create-only,
          * which would conflict on every existing file.)
          */
+        expectedSha256: z.string().optional(),
+      })
+      .strict(),
+    output: z.discriminatedUnion("outcome", [
+      z.object({
+        outcome: z.literal("written"),
+        sha256: z.string(),
+        sizeBytes: z.number(),
+      }),
+      z.object({
+        outcome: z.literal("conflict"),
+        currentSha256: z.string().nullable(),
+      }),
+    ]),
+  },
+  writeOffice: {
+    input: z
+      .object({
+        scope: scopeSchema,
+        path: z.string().min(1),
+        contentBase64: z.string(),
         expectedSha256: z.string().optional(),
       })
       .strict(),
@@ -627,6 +698,34 @@ export default function plugin(bb: BbPluginApi) {
         rootPath: resolved.root,
       });
 
+      const ext = extensionOf(relativePath);
+      const officeKind = officeKindOf(ext);
+      if (officeKind !== null) {
+        const cap = officeCapFor(officeKind);
+        if (file.sizeBytes > cap) {
+          return {
+            kind: "binary" as const,
+            sizeBytes: file.sizeBytes,
+            absolutePath,
+            reason: `This ${ext.toUpperCase()} file is too large to preview here (${(file.sizeBytes / 1024 / 1024).toFixed(1)} MB). Use Download to open it locally.`,
+          };
+        }
+        const dataBase64 =
+          file.contentEncoding === "utf8"
+            ? Buffer.from(file.content, "utf8").toString("base64")
+            : file.content;
+        return {
+          kind: "office" as const,
+          officeKind,
+          dataBase64,
+          sizeBytes: file.sizeBytes,
+          absolutePath,
+          sha256: file.sha256,
+          editable: officeKind === "spreadsheet-editable" && file.sizeBytes <= MAX_EDITABLE_BYTES,
+          extension: ext,
+        };
+      }
+
       if (file.contentEncoding === "utf8") {
         return {
           kind: "text" as const,
@@ -676,6 +775,42 @@ export default function plugin(bb: BbPluginApi) {
         ...(expectedSha256 === undefined ? {} : { expectedSha256 }),
       });
 
+      if (result.outcome !== "written") {
+        return { outcome: "conflict" as const, currentSha256: result.currentSha256 };
+      }
+      publishChanged(scope, normalizeRelative(relativePath), { sha256: result.sha256 });
+      return {
+        outcome: "written" as const,
+        sha256: result.sha256,
+        sizeBytes: result.sizeBytes,
+      };
+    },
+
+    async writeOffice({
+      scope,
+      path: relativePath,
+      contentBase64,
+      expectedSha256,
+    }: {
+      scope: { kind: "thread" | "environment" | "project"; id: string };
+      path: string;
+      contentBase64: string;
+      expectedSha256?: string;
+    }) {
+      const resolved = await requireScope(scope);
+      const absolutePath = resolveWithinRoot(resolved.root, relativePath);
+      const ext = extensionOf(relativePath);
+      if (!OFFICE_SPREADSHEET_EDITABLE.has(ext)) {
+        throw new Error(`Writing ${ext.toUpperCase()} is not allowed from the preview.`);
+      }
+      const result = await bb.sdk.files.write({
+        hostId: resolved.hostId,
+        path: absolutePath,
+        rootPath: resolved.root,
+        content: contentBase64,
+        contentEncoding: "base64",
+        ...(expectedSha256 === undefined ? {} : { expectedSha256 }),
+      });
       if (result.outcome !== "written") {
         return { outcome: "conflict" as const, currentSha256: result.currentSha256 };
       }

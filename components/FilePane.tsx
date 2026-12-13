@@ -25,15 +25,19 @@ import {
   formatBytes,
   isHtmlPath,
   isMarkdownPath,
+  isOfficePath,
   isPreviewablePath,
   languageForPath,
   languageLabel,
+  officeKindOf,
   type FileViewMode,
 } from "@/lib/file-kind";
+import { OfficePreview } from "./OfficePreview";
 import { languageExtension } from "@/lib/editor-language";
 import { editorTheme } from "@/lib/editor-theme";
 import { formatLineRange, rangeForSelectedText, type BlockSpan, type LineRange } from "@/lib/mention";
 import type { ReadResult } from "../server.js";
+import type { ScopeRef } from "@/lib/route";
 
 /**
  * How a write ended. Shared by the panel's tab store and the standalone file
@@ -61,6 +65,8 @@ export interface FilePaneProps {
   lineWrap: boolean;
   /** Whether a Markdown file draws its formatting while it is being edited. */
   richMarkdown: boolean;
+  /** Workspace scope — needed for office save (base64 writeOffice). */
+  scope?: ScopeRef | null;
   /** 1-based line to reveal once the text has arrived. */
   revealLine: number | null;
   /**
@@ -101,6 +107,7 @@ export function FilePane({
   autosave,
   lineWrap,
   richMarkdown,
+  scope,
   revealLine,
   onRevealConsumed,
   onToggleLineWrap,
@@ -146,6 +153,8 @@ export function FilePane({
   const isPreviewable = isPreviewablePath(path);
   const isHtml = isHtmlPath(path);
   const isMarkdown = isMarkdownPath(path);
+  const isOffice = file !== null && file.kind === "office";
+  const officeKind = isOffice ? file.officeKind : officeKindOf(path);
   const previewNoun = isHtml ? "HTML" : "markdown";
 
   // A caller names a line and nothing else, so the editor reveals it once the
@@ -489,6 +498,13 @@ export function FilePane({
                 <Icon name="Loading" aria-hidden className="size-4 animate-spin" />
                 <span>Opening {path}…</span>
               </PaneCentered>
+            ) : file.kind === "office" ? (
+              <OfficePreview
+                path={path}
+                file={file}
+                scope={scope ?? null}
+                onSave={onSave}
+              />
             ) : file.kind === "image" ? (
               <div className="flex h-full items-start justify-center overflow-auto bg-muted/30 p-4">
                 <img

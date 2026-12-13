@@ -57,7 +57,16 @@ Break one of these and the plugin is wrong, however well the code reads.
    only preloads patches while the change set is small — 388 changed files
    arrive with an empty `patches` array. Anything that renders a diff must go
    through `gitFileDiff` for the one path it shows.
-10. **Rich markdown is decoration only.** The layer in `lib/markdown-rich.ts`
+10. **Every `dist/chunks/*.js` name must match `[A-Za-z0-9_-]+\.js`.** BB's plugin
+   bundle validator rejects a chunk whose name contains a dot, and then loads
+   the plugin with **no frontend at all** (no nav panel, no file opener) while
+   the server keeps running — a silent failure that looks like a broken
+   install. A dynamic import of a package whose entry file is dotted
+   (`jszip`'s `dist/jszip.min.js` → `jszip.min-XXXX.js`) hits this; import a
+   local wrapper instead (see `lib/office-zip.ts`). Verify with
+   `curl -s localhost:3000/api/v1/plugins | jq '.plugins[] | select(.id=="finder") | .app'`
+   — `bundle` must not be null.
+11. **Rich markdown is decoration only.** The layer in `lib/markdown-rich.ts`
    never dispatches a transaction and never rewrites text, so the draft, the
    save guard, undo history, and the outline stay the ones the editor already
    had. A rendered marker is a `Decoration.replace` over text that is still

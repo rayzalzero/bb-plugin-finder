@@ -74,6 +74,43 @@ const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
 
 const MARKDOWN_EXTENSIONS = new Set(["md", "markdown"]);
 const HTML_EXTENSIONS = new Set(["html", "htm"]);
+const OFFICE_SPREADSHEET_EDITABLE = new Set(["xlsx", "csv", "ods"]);
+const OFFICE_SPREADSHEET_VIEWONLY = new Set(["xls", "xlsm"]);
+const OFFICE_WORD = new Set(["docx", "dotx"]);
+const OFFICE_POWERPOINT = new Set(["pptx", "pptm"]);
+const OFFICE_PDF = new Set(["pdf"]);
+const OFFICE_EPUB = new Set(["epub"]);
+const OFFICE_ALL = new Set([
+  ...OFFICE_SPREADSHEET_EDITABLE,
+  ...OFFICE_SPREADSHEET_VIEWONLY,
+  ...OFFICE_WORD,
+  ...OFFICE_POWERPOINT,
+  ...OFFICE_PDF,
+  ...OFFICE_EPUB,
+]);
+export type OfficeKind =
+  | "spreadsheet-editable"
+  | "spreadsheet-viewonly"
+  | "word"
+  | "powerpoint"
+  | "pdf"
+  | "epub";
+export function officeKindOf(path: string): OfficeKind | null {
+  const ext = extensionOf(path);
+  if (OFFICE_SPREADSHEET_EDITABLE.has(ext)) return "spreadsheet-editable";
+  if (OFFICE_SPREADSHEET_VIEWONLY.has(ext)) return "spreadsheet-viewonly";
+  if (OFFICE_WORD.has(ext)) return "word";
+  if (OFFICE_POWERPOINT.has(ext)) return "powerpoint";
+  if (OFFICE_PDF.has(ext)) return "pdf";
+  if (OFFICE_EPUB.has(ext)) return "epub";
+  return null;
+}
+export function isOfficePath(path: string): boolean {
+  return OFFICE_ALL.has(extensionOf(path));
+}
+export function isSpreadsheetEditable(path: string): boolean {
+  return OFFICE_SPREADSHEET_EDITABLE.has(extensionOf(path));
+}
 
 export function extensionOf(path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1);
@@ -98,7 +135,10 @@ export function languageForPath(path: string): string {
  * extension back to its own preview under Settings → Files.
  */
 export function openableExtensions(): string[] {
-  return Object.keys(LANGUAGE_BY_EXTENSION);
+  // Office files have no CodeMirror language, but this pane renders them, so
+  // the opener claims them too. Settings → Files still lets a user send any
+  // extension back to BB's own preview.
+  return [...Object.keys(LANGUAGE_BY_EXTENSION), ...OFFICE_ALL];
 }
 
 /** A short label for the editor's status strip. */
@@ -130,7 +170,7 @@ export function isHtmlPath(path: string): boolean {
 
 /** Files that open as a rendered preview, with the source one click away. */
 export function isPreviewablePath(path: string): boolean {
-  return isMarkdownPath(path) || isHtmlPath(path);
+  return isMarkdownPath(path) || isHtmlPath(path) || isOfficePath(path);
 }
 
 export function formatBytes(bytes: number): string {
@@ -149,6 +189,9 @@ export function formatBytes(bytes: number): string {
  * Counted in characters, not bytes: the parse costs what the text costs, and
  * every caller has the text in hand.
  */
+export const OFFICE_PREVIEW_MAX_BYTES = 15 * 1024 * 1024;
+export const PDF_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
+export const EPUB_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
 export const MARKDOWN_PREVIEW_MAX_CHARS = 1024 * 1024;
 
 export function canPreviewMarkdown(path: string, text: string): boolean {

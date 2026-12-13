@@ -432,6 +432,7 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
             ) : (
               <FileView
                 tab={activeTab}
+                scope={scope}
                 autosave={autosave}
                 lineWrap={lineWrap}
                 richMarkdown={richMarkdown}

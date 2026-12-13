@@ -239,6 +239,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
       dirty={dirty}
       mode={mode}
       save={save}
+      scope={scope}
       autosave={autosave}
       lineWrap={lineWrap}
       richMarkdown={richMarkdown}

@@ -4,6 +4,7 @@ import { isDirty, renderedText, type FileTab } from "./use-file-tabs";
 import type { FileViewMode } from "@/lib/file-kind";
 import { languageForPath, languageLabel, formatBytes } from "@/lib/file-kind";
 import type { LineRange } from "@/lib/mention";
+import type { ScopeRef } from "@/lib/route";
 
 export interface FileViewProps {
   tab: FileTab;
@@ -20,6 +21,7 @@ export interface FileViewProps {
   onAddToChat(path: string, range?: LineRange): void;
   onCopyContent(path: string, text: string): void;
   onCopyPath(path: string): void;
+  scope?: ScopeRef | null;
   /** 1-based line the editor should reveal once the file is loaded. */
   revealLine: number | null;
   /** Called once the pane has taken `revealLine`, so the caller can drop it. */
@@ -46,6 +48,7 @@ export function FileView({
   onAddToChat,
   onCopyContent,
   onCopyPath,
+  scope,
   revealLine,
   onRevealConsumed,
 }: FileViewProps) {
@@ -69,6 +72,7 @@ export function FileView({
       autosave={autosave}
       lineWrap={lineWrap}
       richMarkdown={richMarkdown}
+      scope={scope}
       revealLine={revealLine}
       onRevealConsumed={onRevealConsumed}
       onToggleLineWrap={onToggleLineWrap}
