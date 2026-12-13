@@ -20,13 +20,15 @@ sticky file header and a click opens the file at its line:
 
 ![Search in files for "retry": 16 matches in 5 files, grouped by file](docs/screenshots/search-in-files.png)
 
-Markdown opens as a preview, and a fenced `mermaid` block renders through BB's
-own message renderer:
+Markdown opens **in the editor**, with its formatting drawn and its caret
+already in the text — reading it and fixing a typo are the same act, with no mode
+switch first. The toolbar toggle still opens the rendered read-only preview,
+where a fenced `mermaid` block renders through BB's own message renderer:
 
 ![The markdown preview rendering a Mermaid flowchart](docs/screenshots/markdown-preview.png)
 
-Switching a markdown file to the editor draws its formatting in place, with a
-formatting toolbar above it — the same document, markers hidden by decorations
+The editor a markdown file opens in: formatting drawn in place, formatting
+toolbar above it, the same document underneath — markers hidden by decorations
 over the CodeMirror text, so a save still writes exactly what was typed:
 
 ![Rich markdown editing: a formatting toolbar above the rendered document](docs/screenshots/rich-markdown.png)
@@ -75,7 +77,7 @@ contents are read when the message is sent:
 | Line wrap on/off | Toolbar toggle (persisted) |
 | Find in file | Toolbar button or Mod-F — CodeMirror's panel, with match case, regex, whole word, and replace |
 | Go to line | Toolbar button |
-| Markdown preview with Mermaid | Default view for `.md`/`.markdown` files; the toolbar toggle switches to the source and back |
+| Markdown preview with Mermaid | The toolbar toggle from the editor: a rendered, read-only view where `.md` fences with `mermaid` render through BB's message renderer |
 | Rich markdown editing (WYSIWYG) | In the editor, `.md`/`.markdown` files draw their formatting — headings, bold/italic/strikethrough, inline code, links, quotes, code blocks, rules — instead of the `#`/`**`/backticks around it, and a formatting toolbar (paragraph style, bold, italic, strikethrough, inline code, bullet/numbered/task list, quote, code block, link, divider) edits that Markdown for you. Only the element the caret is inside shows its source, so the rest of the document stays rendered while you fix a marker; the toolbar toggle (persisted) returns the whole file to plain source |
 | HTML preview | Default view for `.html`/`.htm`: the file renders in a sandboxed iframe, so its scripts, forms and dialogs work while the page stays away from the editor, the workspace, and BB. The toolbar toggle switches to the source and back |
 | Copy file contents | Toolbar button |
@@ -91,7 +93,7 @@ contents are read when the message is sent:
 | Toggle the file editor | Page header |
 | Toggle the file tree | Page header |
 | Select a file as prompt context | Toolbar button, right-click in the pane, or `@` in any composer. Select lines in the editor and the same button attaches only that range; Mod-Alt-A does it from the keyboard. In a markdown preview, selecting the rendered text does the same — the selection maps back to the source lines it came from. The mention is resolved at send time, so the agent reads the file — or those lines — as they are then |
-| Markdown opens as a preview | Any `.md`/`.markdown` file, the first time it is opened |
+| Markdown opens editable | Any `.md`/`.markdown` file, the first time it is opened: the editor is the default view, so it is readable and editable at once |
 
 ## Reopening the panel
 

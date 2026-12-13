@@ -36,8 +36,9 @@ without leaving BB.
   instead of clobbering your work.
 - **Auto-save** (off by default) and a **line-wrap** toggle, both remembered
   between sessions.
-- A markdown preview that renders **Mermaid** diagrams with BB's own message
-  renderer, so it looks like the rest of BB.
+- A markdown file that opens **straight in the editor**, formatting drawn and
+  caret ready — plus a read-only preview that renders **Mermaid** diagrams with
+  BB's own message renderer, so it looks like the rest of BB.
 - An **HTML preview** for `.html`/`.htm`: the page renders in a sandboxed iframe,
   so a generated report or a demo runs its own scripts, forms, and dialogs while
   staying out of the editor, the workspace, and BB.

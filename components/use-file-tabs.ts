@@ -9,7 +9,7 @@ import {
   readWorkspaceState,
   writeDraft,
 } from "@/lib/workspace-state";
-import { allowedMode, isPreviewablePath, type FileViewMode } from "@/lib/file-kind";
+import { allowedMode, defaultFileViewMode, type FileViewMode } from "@/lib/file-kind";
 import { CHANGED_CHANNEL } from "@/lib/channels";
 import type { ReadResult } from "../server.js";
 import type { SaveState } from "./FilePane";
@@ -57,8 +57,9 @@ const MAX_TABS = 12;
 /**
  * A tab whose path is known but whose contents have not been read yet.
  *
- * Markdown opens as a rendered preview: a README is written to be read, and the
- * whole point of opening one is usually to read it.
+ * Markdown opens in the editor with its formatting drawn ("edit" + rich
+ * markdown): a README is written to be read, so the pane renders it and the
+ * caret is already in it. HTML opens as a preview instead.
  *
  * The mode is stored as the raw request, not resolved here: preview needs the
  * text, and there is none yet. `FileView` resolves it against the loaded text
@@ -72,7 +73,7 @@ function unloadedTab(path: string): FileTab {
     error: null,
     draft: null,
     sha256: null,
-    mode: isPreviewablePath(path) ? "preview" : "edit",
+    mode: defaultFileViewMode(path),
     save: { kind: "clean" },
   };
 }

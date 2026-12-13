@@ -18,7 +18,7 @@ import {
 } from "@/lib/prefs";
 import { CHANGED_CHANNEL } from "@/lib/channels";
 import type { rpcContract, ReadResult } from "../server.js";
-import { isPreviewablePath, type FileViewMode } from "@/lib/file-kind";
+import { defaultFileViewMode, type FileViewMode } from "@/lib/file-kind";
 import type { ScopeRef } from "@/lib/route";
 
 /**
@@ -77,8 +77,8 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const [sha256, setSha256] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>({ kind: "clean" });
-  // Markdown opens as a preview, like the Finder panel does: a document
-  // reference in chat is usually there to be read.
+  // Same starting mode as the Finder panel: markdown opens editable with its
+  // formatting drawn, HTML opens as a rendered preview.
   const [mode, setMode] = useState<FileViewMode>("edit");
   const [autosave, setAutosave] = useState(() => readPrefFlag(AUTOSAVE_KEY, false));
   const [lineWrap, setLineWrap] = useState(() => readPrefFlag(LINE_WRAP_KEY, true));
@@ -102,7 +102,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
         // make every save an unconditional overwrite of whatever an agent wrote
         // in the meantime, which is exactly what the guard exists to prevent.
         setSha256(next.kind === "text" ? next.sha256 : null);
-        setMode(next.kind === "text" && isPreviewablePath(path) ? "preview" : "edit");
+        setMode(defaultFileViewMode(path));
         setSave({ kind: "clean" });
       })
       .catch((cause: unknown) => {
