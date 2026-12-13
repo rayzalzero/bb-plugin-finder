@@ -18,7 +18,10 @@
       ]
     },
     "noEmit": true,
-    "skipLibCheck": false
+    // The DOCX editor's own .d.ts files carry top-level initializers tsc 5.7
+    // rejects in ambient contexts; library declarations are the library's
+    // business, so only this project's code is checked.
+    "skipLibCheck": true
   },
   "include": [
     "server.ts",

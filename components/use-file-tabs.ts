@@ -28,13 +28,17 @@ export interface FileTab {
 
 /** What the tab would render: the draft over the file, or null with no text. */
 export function renderedText(tab: FileTab): string | null {
+  // An office tab's draft is a serialized document, not text the pane renders;
+  // the office viewer consumes it directly.
+  if (tab.file !== null && tab.file.kind === "office") return null;
   if (tab.draft !== null) return tab.draft;
   return tab.file !== null && tab.file.kind === "text" ? tab.file.content : null;
 }
 
 export function isDirty(tab: FileTab): boolean {
   if (tab.draft === null) return false;
-  if (tab.file === null || tab.file.kind !== "text") return false;
+  if (tab.file === null) return false;
+  if (tab.file.kind !== "text" && tab.file.kind !== "office") return false;
   return tab.draft !== tab.file.content;
 }
 
@@ -48,7 +52,7 @@ export interface FileTabsApi {
   setDraft(path: string, draft: string): void;
   setMode(path: string, mode: FileViewMode): void;
   /** `force` drops the compare-and-swap guard, for answering a conflict. */
-  save(path: string, options?: { force: boolean }): void;
+  save(path: string, options?: { force: boolean; content?: string }): void;
   reload(path?: string): void;
 }
 
@@ -153,9 +157,14 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
           const stored = readDraft(targetKey, path);
           // A stored draft is the user's unsaved text coming back; it survives
           // a panel close and a reload, and is dropped on save, close, or when
-          // it matches the file again.
+          // it matches the file again. An office draft is the serialized
+          // document — the same compare applies to its bytes.
           const draft =
-            stored !== null && file.kind === "text" && stored !== file.content ? stored : null;
+            stored !== null &&
+            (file.kind === "text" || file.kind === "office") &&
+            stored !== file.content
+              ? stored
+              : null;
           if (stored !== null && draft === null) clearDraft(targetKey, path);
           // The read's hash is what the next write is based on. Dropping it
           // would make every first save an unconditional overwrite of whatever
@@ -163,7 +172,8 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
           patch(path, {
             file,
             draft,
-            sha256: file.kind === "text" ? file.sha256 : null,
+            sha256:
+              file.kind === "text" || file.kind === "office" ? file.sha256 : null,
             error: null,
           });
         })
@@ -201,7 +211,7 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
           if (liveTab === undefined) return;
 
           const changed =
-            file.kind === "text"
+            file.kind === "text" || file.kind === "office"
               ? liveTab.sha256 !== file.sha256
               : liveTab.file?.kind !== file.kind ||
                 liveTab.file?.sizeBytes !== file.sizeBytes ||
@@ -222,7 +232,8 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
           patch(path, {
             file,
             draft: null,
-            sha256: file.kind === "text" ? file.sha256 : null,
+            sha256:
+              file.kind === "text" || file.kind === "office" ? file.sha256 : null,
             error: null,
             save: { kind: "clean" },
           });
@@ -334,14 +345,21 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
   }, [rememberDraft]);
 
   const save = useCallback(
-    (path: string, options?: { force: boolean }) => {
+    (path: string, options?: { force: boolean; content?: string }) => {
       const tab = tabsRef.current.find((entry) => entry.path === path);
-      if (tab === undefined || tab.file === null || tab.file.kind !== "text") return;
-      if (tab.draft === null) return;
+      if (tab === undefined || tab.file === null) return;
+      // The file is captured once: the write's continuation below compares
+      // against it, and a property of a captured object would not keep its
+      // narrowing across the promise boundary.
+      const source = tab.file;
+      if (source.kind !== "text" && source.kind !== "office") return;
+      // An office pane serializes its document on save and hands the bytes over
+      // directly; a text pane's draft is always current.
+      const content = options?.content ?? tab.draft;
+      if (content === null || content === undefined) return;
       const target = scopeRef.current;
       if (target === null) return;
 
-      const content = tab.draft;
       // `force` is the user answering a conflict with "keep my text": the hash
       // the draft was based on is exactly what is stale, so sending it again
       // would conflict on every retry.
@@ -355,6 +373,7 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
           scope: target,
           path,
           content,
+          ...(source.kind === "office" ? { contentEncoding: source.encoding } : {}),
           ...(guard === null ? {} : { expectedSha256: guard }),
         })
         .then((result) => {
@@ -363,25 +382,36 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
             patch(path, { save: { kind: "conflict" } });
             return;
           }
-          // The written text becomes the file. A draft typed past it is not the
-          // draft that was written, so it stays — dropping it here would throw
-          // away keystrokes that landed while the write was in flight.
-          // Compare against the text that was written: a draft equal to it is
-          // this write landing, while a different draft is keystrokes that
-          // arrived while the write was in flight and must be kept.
+          // The written document becomes the file. A draft typed past it is not
+          // the draft that was written, so it stays — dropping it here would
+          // throw away edits that landed while the write was in flight.
+          // Compare against what was written: a draft equal to it is this
+          // write landing, while a different draft is an edit that arrived
+          // while the write was in flight and must be kept.
           const live = tabsRef.current.find((entry) => entry.path === path)?.draft ?? null;
           const stillDirty = live !== null && live !== content;
           if (!stillDirty) rememberDraft(path, null);
           patch(path, {
             ...(stillDirty ? {} : { draft: null }),
-            file: {
-              kind: "text",
-              content,
-              sha256: result.sha256,
-              sizeBytes: result.sizeBytes,
-              absolutePath: tab.file?.absolutePath ?? "",
-              editable: true,
-            },
+            file:
+              source.kind === "office"
+                ? {
+                    kind: "office",
+                    office: source.office,
+                    content,
+                    encoding: source.encoding,
+                    sha256: result.sha256,
+                    sizeBytes: result.sizeBytes,
+                    absolutePath: source.absolutePath,
+                  }
+                : {
+                    kind: "text",
+                    content,
+                    sha256: result.sha256,
+                    sizeBytes: result.sizeBytes,
+                    absolutePath: source.absolutePath,
+                    editable: true,
+                  },
             sha256: result.sha256,
             save: { kind: "clean" },
           });
@@ -403,7 +433,10 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
     (path: string, draft: string) => {
       const tab = tabsRef.current.find((entry) => entry.path === path);
       if (tab === undefined) return;
-      const base = tab.file !== null && tab.file.kind === "text" ? tab.file.content : "";
+      const base =
+        tab.file !== null && (tab.file.kind === "text" || tab.file.kind === "office")
+          ? tab.file.content
+          : "";
       patch(path, { draft: draft === base ? null : draft });
       rememberDraft(path, draft === base ? null : draft);
     },

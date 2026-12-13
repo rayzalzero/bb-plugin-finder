@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Markdown,
   experimental_SourceCode as SourceCode,
@@ -25,8 +25,10 @@ import {
   isPreviewablePath,
   languageForPath,
   languageLabel,
+  officeLabel,
   type FileViewMode,
 } from "@/lib/file-kind";
+import type { OfficeHandle } from "./office/OfficeViewer";
 import { languageExtension } from "@/lib/editor-language";
 import { editorTheme } from "@/lib/editor-theme";
 import { formatLineRange, rangeForSelectedText, type BlockSpan, type LineRange } from "@/lib/mention";
@@ -41,6 +43,11 @@ export type SaveState =
   | { kind: "saving" }
   | { kind: "conflict" }
   | { kind: "error"; message: string };
+
+// The office viewers pull in their renderers — SheetJS, the DOCX editor, the
+// slide canvas, pdf.js, epub.js — so they load as chunks on first open instead
+// of weighing on every pane that shows a text file.
+const OfficeViewer = lazy(() => import("./office/OfficeViewer"));
 
 export interface FilePaneProps {
   path: string;
@@ -67,7 +74,11 @@ export interface FilePaneProps {
   onToggleLineWrap(): void;
   onToggleAutosave(): void;
   onChangeDraft(path: string, draft: string): void;
-  onSave(path: string, options?: { force: boolean }): void;
+  onSave(path: string, options?: { force: boolean; content?: string }): void;
+  /** The office document the viewer renders: the draft over the file, or null. */
+  officeDocument: string | null;
+  /** The office pane registers its serializer here; Save flushes it first. */
+  officeHandle: OfficeHandle;
   onReload(path: string): void;
   onSetMode(path: string, mode: FileViewMode): void;
   onCopyContent(path: string, text: string): void;
@@ -100,6 +111,8 @@ export function FilePane({
   onToggleAutosave,
   onChangeDraft,
   onSave,
+  officeDocument,
+  officeHandle,
   onReload,
   onSetMode,
   onCopyContent,
@@ -124,6 +137,7 @@ export function FilePane({
   const previewRef = useRef<HTMLDivElement | null>(null);
 
   const isText = file !== null && file.kind === "text";
+  const isOffice = file !== null && file.kind === "office";
   const language = useMemo(() => languageForPath(path), [path]);
   const extension = useMemo(() => languageExtension(language), [language]);
   const theme = useMemo(
@@ -288,6 +302,23 @@ export function FilePane({
     window.setTimeout(() => handle.openFind(), 0);
   }, [handle, mode, onSetMode, path]);
 
+  // An office pane holds its document in its own model: the serialized bytes
+  // exist only at save time. Flush the viewer first so the write carries the
+  // edit on screen, not whatever the debounced emit produced last.
+  const requestSave = useCallback(
+    (options?: { force: boolean }) => {
+      const flush = officeHandle.flush;
+      if (flush === null) {
+        onSave(path, options);
+        return;
+      }
+      void Promise.resolve(flush()).then((content) => {
+        onSave(path, { force: options?.force === true, ...(content === null ? {} : { content }) });
+      });
+    },
+    [officeHandle, onSave, path],
+  );
+
   const jumpToLine = useCallback(() => {
     const line = Number.parseInt(goToLineValue, 10);
     setGoToLineOpen(false);
@@ -314,15 +345,20 @@ export function FilePane({
         <PaneToolbarButton
           label="Save"
           icon="Download"
-          disabled={!dirty || !isText}
-          onClick={() => onSave(path)}
+          disabled={!dirty || (!isText && !isOffice)}
+          onClick={() => requestSave()}
         />
         <PaneToolbarButton
           label="Reload from disk"
           icon="ArrowReloadHorizontal"
           onClick={() => onReload(path)}
         />
-        <PaneToolbarButton label="Find in file (Ctrl/Cmd+F)" icon="Search" onClick={requestFind} />
+        <PaneToolbarButton
+          label="Find in file (Ctrl/Cmd+F)"
+          icon="Search"
+          disabled={isOffice}
+          onClick={requestFind}
+        />
 
         {goToLineOpen ? (
           <form
@@ -359,6 +395,7 @@ export function FilePane({
           label={lineWrap ? "Disable line wrap" : "Enable line wrap"}
           icon="TextWrap"
           active={lineWrap}
+          disabled={isOffice}
           onClick={onToggleLineWrap}
         />
         <PaneToolbarButton
@@ -411,6 +448,7 @@ export function FilePane({
           {save.kind === "clean" && dirty ? <span>Edited</span> : null}
           {selection === null ? null : <span>Lines {formatLineRange(selection)}</span>}
           {isText ? <span>{languageLabel(path)}</span> : null}
+          {isOffice && file.kind === "office" ? <span>{officeLabel(file.office)}</span> : null}
           {file !== null ? <span>{formatBytes(file.sizeBytes)}</span> : null}
           {isText && file.kind === "text" && !file.editable ? (
             <span>read-only (large)</span>
@@ -431,7 +469,7 @@ export function FilePane({
               // Overwrite what is on disk now: the user chose to keep their
               // text, so the stale hash must not be sent again — retrying with
               // it would conflict on every click.
-              onSave(path, { force: true });
+              requestSave({ force: true });
             }}
           >
             Save again
@@ -441,7 +479,7 @@ export function FilePane({
       {save.kind === "error" ? (
         <PaneNotice tone="error">
           <span>{save.message}</span>
-          <Button size="sm" variant="outline" onClick={() => onSave(path)}>
+          <Button size="sm" variant="outline" onClick={() => requestSave()}>
             Retry
           </Button>
         </PaneNotice>
@@ -457,6 +495,25 @@ export function FilePane({
                 <Icon name="Loading" aria-hidden className="size-4 animate-spin" />
                 <span>Opening {path}…</span>
               </PaneCentered>
+            ) : file.kind === "office" ? (
+              <Suspense
+                fallback={
+                  <PaneCentered>
+                    <Icon name="Loading" aria-hidden className="size-4 animate-spin" />
+                    <span>Loading the {officeLabel(file.office).toLowerCase()} viewer…</span>
+                  </PaneCentered>
+                }
+              >
+                <OfficeViewer
+                  path={path}
+                  kind={file.office}
+                  value={officeDocument ?? ""}
+                  encoding={file.encoding}
+                  handle={officeHandle}
+                  onChange={(next) => onChangeDraft(path, next)}
+                  onRequestSave={() => requestSave()}
+                />
+              </Suspense>
             ) : file.kind === "image" ? (
               <div className="flex h-full items-start justify-center overflow-auto bg-muted/30 p-4">
                 <img

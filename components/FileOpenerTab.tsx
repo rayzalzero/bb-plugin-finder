@@ -7,6 +7,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { FilePane, copyToClipboard, type SaveState } from "@/components/FilePane";
 import { useAddToChat } from "@/components/use-add-to-chat";
+import type { OfficeHandle } from "@/components/office/OfficeViewer";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_KEY, LINE_WRAP_KEY, readPrefFlag, writePref } from "@/lib/prefs";
 import { CHANGED_CHANNEL } from "@/lib/channels";
 import type { rpcContract, ReadResult } from "../server.js";
@@ -75,10 +76,25 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
   const [autosave, setAutosave] = useState(() => readPrefFlag(AUTOSAVE_KEY, false));
   const [lineWrap, setLineWrap] = useState(() => readPrefFlag(LINE_WRAP_KEY, true));
   const addToChat = useAddToChat(scope);
+  // The office pane registers its serializer here; the Save button flushes it
+  // before writing, exactly as the Finder panel does.
+  const officeHandle = useRef<OfficeHandle>({ flush: null }).current;
 
-  const text = draft ?? (file !== null && file.kind === "text" ? file.content : null);
-  const editable = file !== null && file.kind === "text" && file.editable;
-  const dirty = draft !== null && file !== null && file.kind === "text" && draft !== file.content;
+  const text =
+    draft !== null && file !== null && file.kind === "text"
+      ? draft
+      : file !== null && file.kind === "text"
+        ? file.content
+        : null;
+  const officeDocument =
+    draft !== null && file !== null && file.kind === "office" ? draft : file !== null && file.kind === "office" ? file.content : null;
+  const editable =
+    file !== null && ((file.kind === "text" && file.editable) || file.kind === "office");
+  const dirty =
+    draft !== null &&
+    file !== null &&
+    (file.kind === "text" || file.kind === "office") &&
+    draft !== file.content;
 
   const read = useCallback(() => {
     void rpc
@@ -90,7 +106,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
         // The read's hash is what the first write is based on; dropping it would
         // make every save an unconditional overwrite of whatever an agent wrote
         // in the meantime, which is exactly what the guard exists to prevent.
-        setSha256(next.kind === "text" ? next.sha256 : null);
+        setSha256(next.kind === "text" || next.kind === "office" ? next.sha256 : null);
         setMode(next.kind === "text" && isPreviewablePath(path) ? "preview" : "edit");
         setSave({ kind: "clean" });
       })
@@ -113,7 +129,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
       .then((next) => {
         inFlightCheck.current = false;
         const changed =
-          next.kind === "text"
+          next.kind === "text" || next.kind === "office"
             ? sha256 !== next.sha256
             : file.kind !== next.kind ||
               file.sizeBytes !== next.sizeBytes ||
@@ -130,7 +146,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
 
         setFile(next);
         setDraft(null);
-        setSha256(next.kind === "text" ? next.sha256 : null);
+        setSha256(next.kind === "text" || next.kind === "office" ? next.sha256 : null);
         setSave({ kind: "clean" });
       })
       .catch((cause: unknown) => {
@@ -180,6 +196,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
           scope,
           path,
           content,
+          ...(file !== null && file.kind === "office" ? { contentEncoding: file.encoding } : {}),
           ...(guard === null ? {} : { expectedSha256: guard }),
         })
         .then((result) => {
@@ -187,11 +204,21 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
             setSave({ kind: "conflict" });
             return;
           }
-          setFile((current) =>
-            current !== null && current.kind === "text"
-              ? { ...current, content, sha256: result.sha256, sizeBytes: result.sizeBytes }
-              : current,
-          );
+          setFile((current) => {
+            if (current === null) return current;
+            if (current.kind === "text") {
+              return { ...current, content, sha256: result.sha256, sizeBytes: result.sizeBytes };
+            }
+            if (current.kind === "office") {
+              return {
+                ...current,
+                content,
+                sha256: result.sha256,
+                sizeBytes: result.sizeBytes,
+              };
+            }
+            return current;
+          });
           setDraft((current) => (current === content ? null : current));
           setSha256(result.sha256);
           setSave({ kind: "clean" });
@@ -203,7 +230,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
           });
         });
     },
-    [path, rpc, scope, sha256],
+    [file, path, rpc, scope, sha256],
   );
 
   // Auto-save, off by default and shared with the Finder panel: the setting
@@ -242,7 +269,9 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
         writePref(AUTOSAVE_KEY, String(next));
       }}
       onChangeDraft={(_path, next) => setDraft(next)}
-      onSave={(_path, options) => write(draft ?? "", options)}
+      onSave={(_path, options) => write(options?.content ?? draft ?? "", options)}
+      officeDocument={officeDocument}
+      officeHandle={officeHandle}
       onReload={read}
       onSetMode={(_path, next) => setMode(next)}
       onCopyContent={(_path, contents) => copyToClipboard(contents, "Contents")}

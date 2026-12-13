@@ -75,6 +75,65 @@ const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
 const MARKDOWN_EXTENSIONS = new Set(["md", "markdown"]);
 const HTML_EXTENSIONS = new Set(["html", "htm"]);
 
+/**
+ * Office kinds this plugin renders in place of the text editor, modelled on
+ * VS Code's Office Viewer: spreadsheets and Word documents are editable in
+ * their own surface, slides and PDFs/eBooks are read-only renders.
+ */
+export type OfficeKind = "sheet" | "word" | "slide" | "pdf" | "ebook";
+
+const SHEET_EXTENSIONS = new Set(["xlsx", "xlsm", "xls", "csv", "ods"]);
+const WORD_EXTENSIONS = new Set(["docx", "dotx"]);
+const SLIDE_EXTENSIONS = new Set(["pptx", "pptm"]);
+const PDF_EXTENSIONS = new Set(["pdf"]);
+const EBOOK_EXTENSIONS = new Set(["epub"]);
+
+/**
+ * The office kind a path belongs to, or null when it is not an office file.
+ * One source of truth for both sides: the server decides how to read the file
+ * from it, and the pane decides which viewer renders it.
+ */
+export function officeKindFor(path: string): OfficeKind | null {
+  const extension = extensionOf(path);
+  if (SHEET_EXTENSIONS.has(extension)) return "sheet";
+  if (WORD_EXTENSIONS.has(extension)) return "word";
+  if (SLIDE_EXTENSIONS.has(extension)) return "slide";
+  if (PDF_EXTENSIONS.has(extension)) return "pdf";
+  if (EBOOK_EXTENSIONS.has(extension)) return "ebook";
+  return null;
+}
+
+export function isOfficePath(path: string): boolean {
+  return officeKindFor(path) !== null;
+}
+
+/** A short label for the office kind, for the pane's status strip. */
+export function officeLabel(kind: OfficeKind): string {
+  switch (kind) {
+    case "sheet":
+      return "Spreadsheet";
+    case "word":
+      return "Word document";
+    case "slide":
+      return "Presentation";
+    case "pdf":
+      return "PDF";
+    case "ebook":
+      return "eBook";
+  }
+}
+
+/** Every extension the office viewers claim. */
+export function officeExtensions(): string[] {
+  return [
+    ...SHEET_EXTENSIONS,
+    ...WORD_EXTENSIONS,
+    ...SLIDE_EXTENSIONS,
+    ...PDF_EXTENSIONS,
+    ...EBOOK_EXTENSIONS,
+  ];
+}
+
 export function extensionOf(path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
@@ -88,9 +147,10 @@ export function languageForPath(path: string): string {
 
 /**
  * The extensions this plugin claims when BB opens a file — every one its editor
- * has a language for. This is what BB's `fileOpener` slot matches a file
- * against, so it stays derived from the same table that drives highlighting: an
- * extension the editor cannot read must never be claimed here.
+ * has a language for, plus every extension an office viewer renders. This is
+ * what BB's `fileOpener` slot matches a file against, so it stays derived from
+ * the tables that drive highlighting and rendering: an extension neither the
+ * editor nor an office viewer can open must never be claimed here.
  *
  * Markdown is included: a reference to a `.md` file in chat is exactly the case
  * that should land in this editor, and the opener renders markdown as a preview
@@ -98,7 +158,9 @@ export function languageForPath(path: string): string {
  * extension back to its own preview under Settings → Files.
  */
 export function openableExtensions(): string[] {
-  return Object.keys(LANGUAGE_BY_EXTENSION);
+  const extensions = new Set(Object.keys(LANGUAGE_BY_EXTENSION));
+  for (const extension of officeExtensions()) extensions.add(extension);
+  return [...extensions];
 }
 
 /** A short label for the editor's status strip. */

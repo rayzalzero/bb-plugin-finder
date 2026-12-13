@@ -193,7 +193,9 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
     outlineText,
     activePath === null ? "plaintext" : languageForPath(activePath),
   );
-  const activeEditable = activeFile !== null && activeFile.kind === "text" && activeFile.editable;
+  const activeEditable =
+    activeFile !== null &&
+    ((activeFile.kind === "text" && activeFile.editable) || activeFile.kind === "office");
   const activeDirty = activeTab !== null && isDirty(activeTab);
   useEffect(() => {
     if (!autosave || !activeDirty || !activeEditable || activePath === null) return;

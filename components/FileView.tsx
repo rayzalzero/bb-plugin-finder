@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { FilePane, copyToClipboard, type SaveState } from "./FilePane";
 import { isDirty, renderedText, type FileTab } from "./use-file-tabs";
+import type { OfficeHandle } from "./office/OfficeViewer";
 import type { FileViewMode } from "@/lib/file-kind";
 import { languageForPath, languageLabel, formatBytes } from "@/lib/file-kind";
 import type { LineRange } from "@/lib/mention";
@@ -52,6 +53,11 @@ export function FileView({
         : { kind: tab.save.kind },
     [tab.save],
   );
+  // The office pane registers its serializer here, like the editor registers
+  // its handle; the Save button flushes it before writing.
+  const officeHandle = useRef<OfficeHandle>({ flush: null }).current;
+  const officeDocument =
+    tab.draft ?? (tab.file !== null && tab.file.kind === "office" ? tab.file.content : null);
 
   return (
     <FilePane
@@ -70,6 +76,8 @@ export function FileView({
       onToggleAutosave={onToggleAutosave}
       onChangeDraft={onChangeDraft}
       onSave={onSave}
+      officeDocument={officeDocument}
+      officeHandle={officeHandle}
       onReload={onReload}
       onSetMode={onSetMode}
       onCopyContent={onCopyContent}

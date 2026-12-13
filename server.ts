@@ -8,7 +8,7 @@ import { utf8Head } from "./lib/text.js";
 import { ancestorsOf, dirnameOf, normalizeRelative } from "./lib/relpath.js";
 import { formatLineRange, mentionId, parseMentionId, sliceLineRange } from "./lib/mention.js";
 import type { FlatEntry } from "./lib/tree.js";
-import { extensionOf } from "./lib/file-kind.js";
+import { extensionOf, formatBytes, officeKindFor } from "./lib/file-kind.js";
 import {
   compileSearch,
   findLineMatches,
@@ -35,6 +35,15 @@ const MAX_CACHED_WORKSPACES = 24;
 
 /** Text past this is shown read-only — an editor stops being usable long before. */
 const MAX_EDITABLE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Office files round-trip as base64 over RPC like inline images, but a deck or
+ * an image-heavy document is legitimately far larger than a 2 MB picture, and
+ * the viewers parse the whole file in memory anyway. Past this the pane says
+ * so instead of stalling the surface on a transfer the parser would barely
+ * survive.
+ */
+const MAX_OFFICE_BYTES = 16 * 1024 * 1024;
 
 /** Inline images round-trip as base64 through RPC, so keep them modest. */
 const MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -76,8 +85,10 @@ const SEARCH_SKIPPED_EXTENSIONS = new Set([
   "sqlite", "db", "pyc",
   // A `.docx` is a ZIP of XML parts. Decoding one as UTF-8 yields readable
   // fragments of `word/document.xml`, so a search would report matches inside a
-  // Word file it cannot actually read.
+  // Word file it cannot actually read. The same goes for every other office
+  // container: the viewers parse them, a line scan cannot.
   "docx", "xlsx", "pptx", "odt", "ods", "odp",
+  "xls", "xlsm", "dotx", "pptm", "epub",
 ]);
 
 const scopeSchema = z
@@ -126,6 +137,20 @@ const readResultSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("image"),
     dataUrl: z.string(),
+    sizeBytes: z.number(),
+    absolutePath: z.string(),
+  }),
+  z.object({
+    kind: z.literal("office"),
+    office: z.enum(["sheet", "word", "slide", "pdf", "ebook"]),
+    /**
+     * The file as the viewer parses it: base64 for every binary container,
+     * UTF-8 text for the one office extension the host hands back as text
+     * (`.csv`).
+     */
+    content: z.string(),
+    encoding: z.enum(["utf8", "base64"]),
+    sha256: z.string(),
     sizeBytes: z.number(),
     absolutePath: z.string(),
   }),
@@ -241,6 +266,12 @@ export const rpcContract = defineRpcContract({
         scope: scopeSchema,
         path: z.string().min(1),
         content: z.string(),
+        /**
+         * Office saves carry the viewer's serialization as base64; everything
+         * else is UTF-8 text. The compare-and-swap guard below hashes bytes,
+         * so it works unchanged for both.
+         */
+        contentEncoding: z.enum(["utf8", "base64"]).optional(),
         /**
          * The hash the edit was based on, guarding against an agent having
          * written the file in the meantime. Omit to overwrite regardless.
@@ -1061,6 +1092,30 @@ export default function plugin(bb: BbPluginApi) {
         rootPath: resolved.root,
       });
 
+      // An office file is read by its viewer, not by the text editor. Every
+      // office extension takes this path; the host hands `.csv` back as UTF-8
+      // text and the rest as base64, and the result says which.
+      const office = officeKindFor(relativePath);
+      if (office !== null) {
+        if (file.sizeBytes > MAX_OFFICE_BYTES) {
+          return {
+            kind: "binary" as const,
+            sizeBytes: file.sizeBytes,
+            absolutePath,
+            reason: `This ${office} file is too large to open here (${formatBytes(file.sizeBytes)}).`,
+          };
+        }
+        return {
+          kind: "office" as const,
+          office,
+          content: file.content,
+          encoding: file.contentEncoding === "utf8" ? ("utf8" as const) : ("base64" as const),
+          sha256: file.sha256,
+          sizeBytes: file.sizeBytes,
+          absolutePath,
+        };
+      }
+
       if (file.contentEncoding === "utf8") {
         return {
           kind: "text" as const,
@@ -1098,7 +1153,7 @@ export default function plugin(bb: BbPluginApi) {
       };
     },
 
-    async write({ scope, path: relativePath, content, expectedSha256 }) {
+    async write({ scope, path: relativePath, content, contentEncoding, expectedSha256 }) {
       const resolved = await requireScope(scope);
       const absolutePath = resolveWithinRoot(resolved.root, relativePath);
       const result = await bb.sdk.files.write({
@@ -1106,7 +1161,7 @@ export default function plugin(bb: BbPluginApi) {
         path: absolutePath,
         rootPath: resolved.root,
         content,
-        contentEncoding: "utf8",
+        contentEncoding: contentEncoding ?? "utf8",
         ...(expectedSha256 === undefined ? {} : { expectedSha256 }),
       });
 
@@ -1639,7 +1694,14 @@ export default function plugin(bb: BbPluginApi) {
             rootPath: resolved.scope.root,
           });
           if (file.contentEncoding !== "utf8") {
-            return { exitCode: 1, stderr: `${relativePath} is not text.\n` };
+            const office = officeKindFor(relativePath);
+            return {
+              exitCode: 1,
+              stderr:
+                office !== null
+                  ? `${relativePath} is a ${office} file (${file.sizeBytes} bytes); the Finder pane renders it, the CLI prints text only.\n`
+                  : `${relativePath} is not text.\n`,
+            };
           }
           // CLI output is a bounded surface — BB refuses a plugin command whose
           // output exceeds 1 MiB — so a large file prints a head and says so

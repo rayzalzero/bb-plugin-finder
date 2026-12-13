@@ -10,7 +10,7 @@
   },
   "bb": {
     "name": "Finder",
-    "description": "Browse, edit, and preview the files of a project or thread workspace: a file tree with new file/folder/upload/refresh/collapse, a CodeMirror editor with find, go-to-line, line-wrap and auto-save, markdown preview with Mermaid, and add-file-to-chat.",
+    "description": "Browse, edit, and preview the files of a project or thread workspace: a file tree with new file/folder/upload/refresh/collapse, a CodeMirror editor with find, go-to-line, line-wrap and auto-save, markdown preview with Mermaid, office viewers for Excel, Word, PowerPoint, PDF and eBook, and add-file-to-chat.",
     "branding": {
       "icon": "FolderOpen"
     },
