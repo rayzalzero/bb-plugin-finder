@@ -51,6 +51,7 @@ export type SaveState =
 // slide canvas, pdf.js, epub.js — so they load as chunks on first open instead
 // of weighing on every pane that shows a text file.
 const OfficeViewer = lazy(() => import("./office/OfficeViewer"));
+const LiveMarkdownEditor = lazy(() => import("./LiveMarkdownEditor"));
 
 export interface FilePaneProps {
   path: string;
@@ -571,9 +572,34 @@ export function FilePane({
                 className="h-full w-full border-0 bg-white"
               />
             ) : mode === "preview" && text !== null ? (
-              <div ref={previewRef} className="h-full overflow-auto px-4 py-4">
-                <Markdown content={text} />
-              </div>
+              // Preview is the editing surface for Markdown: the rendered
+              // document stays in place and the block under the caret expands
+              // to its markers. Uneditable or oversized text keeps BB's own
+              // read-only renderer below.
+              file.kind === "text" && file.editable ? (
+                <Suspense
+                  fallback={
+                    <PaneCentered>
+                      <Icon name="Loading" aria-hidden className="size-4 animate-spin" />
+                      <span>Loading the live editor…</span>
+                    </PaneCentered>
+                  }
+                >
+                  <LiveMarkdownEditor
+                    path={path}
+                    text={text}
+                    editable={file.editable}
+                    onChange={(next) => onChangeDraft(path, next)}
+                    onSave={() => requestSave()}
+                    onSelectionChange={setSelection}
+                    onSelectionActive={setPreviewSelected}
+                  />
+                </Suspense>
+              ) : (
+                <div ref={previewRef} className="h-full overflow-auto px-4 py-4">
+                  <Markdown content={text} />
+                </div>
+              )
             ) : mode === "read" || file.editable === false ? (
               <SourceCode
                 content={text ?? ""}

@@ -77,7 +77,19 @@ Break one of these and the plugin is wrong, however well the code reads.
    the dotless build instead. Verify with
    `curl -s localhost:3000/api/v1/plugins | jq '.plugins[] | select(.id=="finder") | .app'`
    — `bundle` must not be null.
-12. **Rich markdown is decoration only.** The layer in `lib/markdown-rich.ts`
+12. **Live preview is Vditor IR; CodeMirror rich markdown is decoration only.**
+    Markdown opens in preview, and an editable preview mounts
+    `components/LiveMarkdownEditor.tsx` (Vditor, `mode: "ir"`): the rendered
+    document takes the caret and the block under it expands to its markers,
+    while `input` serializes back to the same tab draft/save path as text.
+    Vditor's parser/icons/i18n/KaTeX/highlight/Mermaid assets are vendored
+    under `vendor/` and served only through the closed map in `server.ts`
+    (`/api/v1/plugins/finder/http/vditor/...`); refresh them with
+    `scripts/copy-vendor-assets.mjs` (also wired into `prebuild`). Never point
+    Vditor at a public CDN from a local checkout. The CodeMirror rich layer in
+    `lib/markdown-rich.ts` remains the source-editor view and follows the next
+    rule.
+13. **Rich markdown is decoration only.** The layer in `lib/markdown-rich.ts`
     never dispatches a transaction and never rewrites text, so the draft, the
     save guard, undo history, and the outline stay the ones the editor already
     had. A rendered marker is a `Decoration.replace` over text that is still

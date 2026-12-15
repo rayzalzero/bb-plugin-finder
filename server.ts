@@ -91,6 +91,83 @@ const SEARCH_SKIPPED_EXTENSIONS = new Set([
   "xls", "xlsm", "dotx", "pptm", "epub",
 ]);
 
+/**
+ * Vditor's parser and icon/i18n assets are vendored below `vendor/` so a
+ * local checkout has no runtime dependency on a CDN. They are served only
+ * under this plugin's HTTP namespace; the map is intentionally closed —
+ * no directory traversal and no arbitrary files from the workspace.
+ */
+function vditorAssetContentType(relative: string): string | undefined {
+  if (relative.endsWith(".js")) return "text/javascript; charset=utf-8";
+  if (relative.endsWith(".css")) return "text/css; charset=utf-8";
+  if (relative.endsWith(".woff2")) return "font/woff2";
+  if (relative.endsWith(".woff")) return "font/woff";
+  if (relative.endsWith(".ttf")) return "font/ttf";
+  return undefined;
+}
+
+const VDITOR_ASSET_ROUTES: Readonly<Record<string, string>> = {
+  "/vditor/i18n/en_US.js": "vendor/vditor-i18n/en_US.js",
+  "/vditor/icons/ant.js": "vendor/vditor-icons/ant.js",
+  "/vditor/lute/lute.min.js": "vendor/vditor-lute/lute.min.js",
+  "/vditor/mermaid/mermaid.min.js": "vendor/mermaid.min.js",
+  "/vditor/content-theme/light.css": "vendor/vditor-content-theme/light.css",
+  "/vditor/content-theme/dark.css": "vendor/vditor-content-theme/dark.css",
+  "/vditor/hljs/light.css": "vendor/vditor-hljs/github.min.css",
+  "/vditor/hljs/dark.css": "vendor/vditor-hljs/github-dark.min.css",
+  "/vditor/hljs/highlight.min.js": "vendor/vditor-hljs-js/highlight.min.js",
+  "/vditor/hljs/third-languages.js": "vendor/vditor-hljs-js/third-languages.js",
+  "/vditor/katex/katex.min.js": "vendor/vditor-katex/katex.min.js",
+  "/vditor/katex/mhchem.min.js": "vendor/vditor-katex/mhchem.min.js",
+  "/vditor/katex/katex.min.css": "vendor/vditor-katex/katex.min.css",
+};
+
+for (const fontFile of [
+  "KaTeX_AMS-Regular.woff2", "KaTeX_AMS-Regular.woff", "KaTeX_AMS-Regular.ttf",
+  "KaTeX_Caligraphic-Bold.woff2", "KaTeX_Caligraphic-Bold.woff", "KaTeX_Caligraphic-Bold.ttf",
+  "KaTeX_Caligraphic-Regular.woff2", "KaTeX_Caligraphic-Regular.woff", "KaTeX_Caligraphic-Regular.ttf",
+  "KaTeX_Fraktur-Bold.woff2", "KaTeX_Fraktur-Bold.woff", "KaTeX_Fraktur-Bold.ttf",
+  "KaTeX_Fraktur-Regular.woff2", "KaTeX_Fraktur-Regular.woff", "KaTeX_Fraktur-Regular.ttf",
+  "KaTeX_Main-Bold.woff2", "KaTeX_Main-Bold.woff", "KaTeX_Main-Bold.ttf",
+  "KaTeX_Main-BoldItalic.woff2", "KaTeX_Main-BoldItalic.woff", "KaTeX_Main-BoldItalic.ttf",
+  "KaTeX_Main-Italic.woff2", "KaTeX_Main-Italic.woff", "KaTeX_Main-Italic.ttf",
+  "KaTeX_Main-Regular.woff2", "KaTeX_Main-Regular.woff", "KaTeX_Main-Regular.ttf",
+  "KaTeX_Math-BoldItalic.woff2", "KaTeX_Math-BoldItalic.woff", "KaTeX_Math-BoldItalic.ttf",
+  "KaTeX_Math-Italic.woff2", "KaTeX_Math-Italic.woff", "KaTeX_Math-Italic.ttf",
+  "KaTeX_Math-Regular.woff2", "KaTeX_Math-Regular.woff", "KaTeX_Math-Regular.ttf",
+  "KaTeX_SansSerif-Bold.woff2", "KaTeX_SansSerif-Bold.woff", "KaTeX_SansSerif-Bold.ttf",
+  "KaTeX_SansSerif-Italic.woff2", "KaTeX_SansSerif-Italic.woff", "KaTeX_SansSerif-Italic.ttf",
+  "KaTeX_SansSerif-Regular.woff2", "KaTeX_SansSerif-Regular.woff", "KaTeX_SansSerif-Regular.ttf",
+  "KaTeX_Script-Regular.woff2", "KaTeX_Script-Regular.woff", "KaTeX_Script-Regular.ttf",
+  "KaTeX_Size1-Regular.woff2", "KaTeX_Size1-Regular.woff", "KaTeX_Size1-Regular.ttf",
+  "KaTeX_Size2-Regular.woff2", "KaTeX_Size2-Regular.woff", "KaTeX_Size2-Regular.ttf",
+  "KaTeX_Size3-Regular.woff2", "KaTeX_Size3-Regular.woff", "KaTeX_Size3-Regular.ttf",
+  "KaTeX_Size4-Regular.woff2", "KaTeX_Size4-Regular.woff", "KaTeX_Size4-Regular.ttf",
+  "KaTeX_Typewriter-Regular.woff2", "KaTeX_Typewriter-Regular.woff", "KaTeX_Typewriter-Regular.ttf",
+]) {
+  (VDITOR_ASSET_ROUTES as Record<string, string>)[`/vditor/katex/fonts/${fontFile}`] =
+    `vendor/vditor-katex/fonts/${fontFile}`;
+}
+
+async function vditorAssetResponse(pathname: string): Promise<Response | null> {
+  // BB mounts plugin routes below /api/v1/plugins/finder/http, while the
+  // registered path seen by this handler is the suffix. Accept either full
+  // request pathname or suffix so local/proxied mounts remain stable.
+  const mountPrefix = "/api/v1/plugins/finder/http";
+  const suffix = pathname.startsWith(mountPrefix) ? pathname.slice(mountPrefix.length) : pathname;
+  const relative = VDITOR_ASSET_ROUTES[suffix] ?? VDITOR_ASSET_ROUTES[pathname];
+  if (relative === undefined) return null;
+  const contentType = vditorAssetContentType(relative);
+  if (contentType === undefined) return null;
+  const bytes = await readFile(path.join(import.meta.dirname, relative));
+  return new Response(bytes, {
+    headers: {
+      "content-type": contentType,
+      "cache-control": "no-cache",
+    },
+  });
+}
+
 const scopeSchema = z
   .object({
     kind: z.enum(["thread", "environment", "project"]),
@@ -958,6 +1035,13 @@ export default function plugin(bb: BbPluginApi) {
     const resolved = await resolveScope(scope);
     if (!resolved.ok) throw new Error(resolved.reason);
     return resolved.scope;
+  }
+
+  for (const routePath of Object.keys(VDITOR_ASSET_ROUTES)) {
+    bb.http.route("GET", routePath, async (context) => {
+      const response = await vditorAssetResponse(new URL(context.req.url).pathname);
+      return response ?? new Response("Not found", { status: 404 });
+    });
   }
 
   bb.rpc.register(rpcContract, {

@@ -20,10 +20,10 @@ sticky file header and a click opens the file at its line:
 
 ![Search in files for "retry": 16 matches in 5 files, grouped by file](docs/screenshots/search-in-files.png)
 
-Markdown opens **in the editor**, with its formatting drawn and its caret
-already in the text — reading it and fixing a typo are the same act, with no mode
-switch first. The toolbar toggle still opens the rendered read-only preview,
-where a fenced `mermaid` block renders through BB's own message renderer:
+Markdown opens **in preview**, and that preview is live when the file is
+editable: click the rendered text and edit it there — the block under the caret
+expands to its markers, the rest stays rendered. The toolbar toggle still opens
+the CodeMirror source editor for line-level work:
 
 ![The markdown preview rendering a Mermaid flowchart](docs/screenshots/markdown-preview.png)
 
@@ -77,7 +77,7 @@ contents are read when the message is sent:
 | Line wrap on/off | Toolbar toggle (persisted) |
 | Find in file | Toolbar button or Mod-F — CodeMirror's panel, with match case, regex, whole word, and replace |
 | Go to line | Toolbar button |
-| Markdown preview with Mermaid | The toolbar toggle from the editor: a rendered, read-only view where `.md` fences with `mermaid` render through BB's message renderer |
+| Markdown preview, live-editable | Default view for `.md`/`.markdown`: the rendered document itself takes the caret (Vditor IR mode) — click a paragraph, heading, list item, table cell or `mermaid` fence and edit it in place; the block expands to its markers while you type. The toolbar toggle switches to the CodeMirror source editor and back; uneditable/oversized files keep BB's read-only renderer |
 | Rich markdown editing (WYSIWYG) | In the editor, `.md`/`.markdown` files draw their formatting — headings, bold/italic/strikethrough, inline code, links, quotes, code blocks, rules — instead of the `#`/`**`/backticks around it. The document reads as WYSIWYG prose: heading levels labelled `H1`–`H6` in the gutter instead of line numbers, the Vditor type scale (H1 1.75em, H2 1.55em) with a rule under H1/H2, no active-line band. A formatting toolbar (paragraph style, bold, italic, strikethrough, inline code, bullet/numbered/task list, quote, code block, link, divider) edits that Markdown for you. Only the element the caret is inside shows its source, so the rest of the document stays rendered while you fix a marker; a `mermaid` fence draws as its diagram — clicking it (or moving the caret into the block) reveals the source to edit; the toolbar toggle (persisted) returns the whole file to plain source |
 | HTML preview | Default view for `.html`/`.htm`: the file renders in a sandboxed iframe, so its scripts, forms and dialogs work while the page stays away from the editor, the workspace, and BB. The toolbar toggle switches to the source and back |
 | Office documents | `.xlsx`/`.xlsm`/`.xls`/`.csv`/`.ods` open as an editable spreadsheet grid — cell editing, formulas with a formula bar, sheet tabs, undo/redo, copy and paste of ranges, merged cells; `.docx`/`.dotx` open as a WYSIWYG Word editor; `.pptx`/`.pptm`, `.pdf`, and `.epub` render slide-by-slide, page-by-page, and paginated. Modelled on VS Code's Office Viewer. Excel and Word save back through the same compare-and-swap write a text edit uses; every viewer is a lazy chunk, so nothing weighs on files that do not need it |
@@ -94,7 +94,7 @@ contents are read when the message is sent:
 | Toggle the file editor | Page header |
 | Toggle the file tree | Page header |
 | Select a file as prompt context | Toolbar button, right-click in the pane, or `@` in any composer. Select lines in the editor and the same button attaches only that range; Mod-Alt-A does it from the keyboard. In a markdown preview, selecting the rendered text does the same — the selection maps back to the source lines it came from. The mention is resolved at send time, so the agent reads the file — or those lines — as they are then |
-| Markdown opens editable | Any `.md`/`.markdown` file, the first time it is opened: the editor is the default view, so it is readable and editable at once |
+| Markdown opens editable | Any `.md`/`.markdown` file, the first time it is opened: the live preview is the default view, so it is readable and editable at once |
 
 ## Reopening the panel
 

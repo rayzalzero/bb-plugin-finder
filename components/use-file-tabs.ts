@@ -61,9 +61,9 @@ const MAX_TABS = 12;
 /**
  * A tab whose path is known but whose contents have not been read yet.
  *
- * Markdown opens in the editor with its formatting drawn ("edit" + rich
- * markdown): a README is written to be read, so the pane renders it and the
- * caret is already in it. HTML opens as a preview instead.
+ * Markdown opens in preview, and an editable Markdown preview is live: the
+ * rendered document itself takes the caret and expands the block being edited.
+ * HTML opens as a read-only preview instead.
  *
  * The mode is stored as the raw request, not resolved here: preview needs the
  * text, and there is none yet. `FileView` resolves it against the loaded text

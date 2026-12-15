@@ -193,15 +193,14 @@ export function isHtmlPath(path: string): boolean {
 /**
  * The mode a file opens in, before any stored request.
  *
- * Markdown opens in the **editor**, with its formatting drawn by
- * `lib/markdown-rich.ts`: reading it and fixing a typo are the same act, so
- * asking for a mode switch first is a click nobody wants. The rendered
- * read-only preview (Mermaid, tables) stays one toolbar click away. HTML still
- * opens as a preview because it cannot be edited as text meaningfully, and the
- * office families render in their own pane whatever the mode says.
+ * Markdown opens in **preview**, and that preview is itself the editor when
+ * the file is editable: the rendered document is where the caret goes, with
+ * the block under it expanding to its markers (live Markdown). The CodeMirror
+ * editor remains one toggle away for source-level work, and HTML still opens
+ * as a preview because it cannot be edited as text meaningfully.
  */
 export function defaultFileViewMode(path: string): FileViewMode {
-  return isMarkdownPath(path) ? "edit" : isHtmlPath(path) ? "preview" : "edit";
+  return isMarkdownPath(path) || isHtmlPath(path) ? "preview" : "edit";
 }
 
 /** Files that open as a rendered preview, with the source one click away. */

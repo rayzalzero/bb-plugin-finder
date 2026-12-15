@@ -40,9 +40,10 @@ without leaving BB.
   instead of clobbering your work.
 - **Auto-save** (off by default) and a **line-wrap** toggle, both remembered
   between sessions.
-- A markdown file that opens **straight in the editor**, formatting drawn and
-  caret ready — plus a read-only preview that renders **Mermaid** diagrams with
-  BB's own message renderer, so it looks like the rest of BB.
+- A markdown file that opens **straight in preview — and that preview is
+  editable**: click the rendered text, heading, table or **Mermaid** diagram
+  and type; the block you are editing expands to its markers while the rest
+  stays rendered. The CodeMirror source editor is one toggle away.
 - An **HTML preview** for `.html`/`.htm`: the page renders in a sandboxed iframe,
   so a generated report or a demo runs its own scripts, forms, and dialogs while
   staying out of the editor, the workspace, and BB.
