@@ -8,10 +8,18 @@ import {
 import { FilePane, copyToClipboard, type SaveState } from "@/components/FilePane";
 import { useAddToChat } from "@/components/use-add-to-chat";
 import type { OfficeHandle } from "@/components/office/OfficeViewer";
-import { AUTOSAVE_DELAY_MS, AUTOSAVE_KEY, LINE_WRAP_KEY, readPrefFlag, writePref } from "@/lib/prefs";
+import {
+  AUTOSAVE_DELAY_MS,
+  AUTOSAVE_KEY,
+  LINE_WRAP_KEY,
+  MARKDOWN_RICH_DEFAULT,
+  MARKDOWN_RICH_KEY,
+  readPrefFlag,
+  writePref,
+} from "@/lib/prefs";
 import { CHANGED_CHANNEL } from "@/lib/channels";
 import type { rpcContract, ReadResult } from "../server.js";
-import { isPreviewablePath, type FileViewMode } from "@/lib/file-kind";
+import { defaultFileViewMode, type FileViewMode } from "@/lib/file-kind";
 import type { ScopeRef } from "@/lib/route";
 
 /**
@@ -70,11 +78,14 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const [sha256, setSha256] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>({ kind: "clean" });
-  // Markdown opens as a preview, like the Finder panel does: a document
-  // reference in chat is usually there to be read.
+  // Same starting mode as the Finder panel: markdown opens editable with its
+  // formatting drawn, HTML opens as a rendered preview.
   const [mode, setMode] = useState<FileViewMode>("edit");
   const [autosave, setAutosave] = useState(() => readPrefFlag(AUTOSAVE_KEY, false));
   const [lineWrap, setLineWrap] = useState(() => readPrefFlag(LINE_WRAP_KEY, true));
+  const [richMarkdown, setRichMarkdown] = useState(() =>
+    readPrefFlag(MARKDOWN_RICH_KEY, MARKDOWN_RICH_DEFAULT),
+  );
   const addToChat = useAddToChat(scope);
   // The office pane registers its serializer here; the Save button flushes it
   // before writing, exactly as the Finder panel does.
@@ -107,7 +118,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
         // make every save an unconditional overwrite of whatever an agent wrote
         // in the meantime, which is exactly what the guard exists to prevent.
         setSha256(next.kind === "text" || next.kind === "office" ? next.sha256 : null);
-        setMode(next.kind === "text" && isPreviewablePath(path) ? "preview" : "edit");
+        setMode(defaultFileViewMode(path));
         setSave({ kind: "clean" });
       })
       .catch((cause: unknown) => {
@@ -257,6 +268,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
       save={save}
       autosave={autosave}
       lineWrap={lineWrap}
+      richMarkdown={richMarkdown}
       revealLine={lineRange === null ? null : lineRange.startLineNumber}
       onToggleLineWrap={() => {
         const next = !lineWrap;
@@ -267,6 +279,13 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
         const next = !autosave;
         setAutosave(next);
         writePref(AUTOSAVE_KEY, String(next));
+      }}
+      onToggleRichMarkdown={() => {
+        // One key for both surfaces: a preference about how markdown looks is
+        // not a property of the tab that happens to be open.
+        const next = !richMarkdown;
+        setRichMarkdown(next);
+        writePref(MARKDOWN_RICH_KEY, String(next));
       }}
       onChangeDraft={(_path, next) => setDraft(next)}
       onSave={(_path, options) => write(options?.content ?? draft ?? "", options)}

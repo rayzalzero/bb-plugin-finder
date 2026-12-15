@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CodeEditor, type CodeEditorHandle } from "./CodeEditor";
 import { PaneCentered, PaneNotice, PaneToolbarButton } from "./FilePaneChrome";
+import { MarkdownToolbar } from "./MarkdownToolbar";
+import type { MarkdownFormatState } from "@/lib/markdown-format";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -22,6 +24,7 @@ import {
   allowedMode,
   formatBytes,
   isHtmlPath,
+  isMarkdownPath,
   isPreviewablePath,
   languageForPath,
   languageLabel,
@@ -63,6 +66,8 @@ export interface FilePaneProps {
   save: SaveState;
   autosave: boolean;
   lineWrap: boolean;
+  /** Whether a Markdown file draws its formatting while it is being edited. */
+  richMarkdown: boolean;
   /** 1-based line to reveal once the text has arrived. */
   revealLine: number | null;
   /**
@@ -73,6 +78,7 @@ export interface FilePaneProps {
   onRevealConsumed?(): void;
   onToggleLineWrap(): void;
   onToggleAutosave(): void;
+  onToggleRichMarkdown(): void;
   onChangeDraft(path: string, draft: string): void;
   onSave(path: string, options?: { force: boolean; content?: string }): void;
   /** The office document the viewer renders: the draft over the file, or null. */
@@ -105,10 +111,12 @@ export function FilePane({
   save,
   autosave,
   lineWrap,
+  richMarkdown,
   revealLine,
   onRevealConsumed,
   onToggleLineWrap,
   onToggleAutosave,
+  onToggleRichMarkdown,
   onChangeDraft,
   onSave,
   officeDocument,
@@ -126,6 +134,7 @@ export function FilePane({
     copy: () => {},
     cut: () => {},
     paste: () => {},
+    format: () => {},
   }).current;
   const [goToLineOpen, setGoToLineOpen] = useState(false);
   const [goToLineValue, setGoToLineValue] = useState("");
@@ -133,6 +142,8 @@ export function FilePane({
   const [selection, setSelection] = useState<LineRange | null>(null);
   /** True while the preview holds a non-collapsed DOM selection of its own. */
   const [previewSelected, setPreviewSelected] = useState(false);
+  /** What the toolbar's buttons should show as active for the caret. */
+  const [formatState, setFormatState] = useState<MarkdownFormatState | null>(null);
   /** The rendered-markdown container, for reading a DOM selection out of it. */
   const previewRef = useRef<HTMLDivElement | null>(null);
 
@@ -148,6 +159,7 @@ export function FilePane({
   const mode = allowedMode(requestedMode, path, text);
   const isPreviewable = isPreviewablePath(path);
   const isHtml = isHtmlPath(path);
+  const isMarkdown = isMarkdownPath(path);
   const previewNoun = isHtml ? "HTML" : "markdown";
 
   // A caller names a line and nothing else, so the editor reveals it once the
@@ -178,6 +190,7 @@ export function FilePane({
   useEffect(() => {
     setSelection(null);
     setPreviewSelected(false);
+    setFormatState(null);
   }, [path, mode]);
 
   // A rendered markdown preview is read-only, so the editor's selection callback
@@ -418,6 +431,17 @@ export function FilePane({
             onClick={() => onSetMode(path, mode === "edit" ? "preview" : "edit")}
           />
         ) : null}
+        {isMarkdown && isText && mode === "edit" ? (
+          <PaneToolbarButton
+            // Only where there is an editor to re-render: in preview the
+            // markdown is already drawn by the host renderer, and a file the
+            // editor cannot edit has nothing to toggle.
+            label={richMarkdown ? "Show markdown source" : "Render markdown formatting"}
+            icon="Markdown"
+            active={richMarkdown}
+            onClick={onToggleRichMarkdown}
+          />
+        ) : null}
         <PaneToolbarButton
           label="Copy file contents"
           icon="Copy"
@@ -483,6 +507,14 @@ export function FilePane({
             Retry
           </Button>
         </PaneNotice>
+      ) : null}
+
+      {isMarkdown && isText && mode === "edit" ? (
+        <MarkdownToolbar
+          state={formatState}
+          disabled={text === null}
+          onCommand={(command) => handle.format(command)}
+        />
       ) : null}
 
       <ContextMenu>
@@ -557,6 +589,9 @@ export function FilePane({
                 language={extension}
                 readOnly={false}
                 lineWrap={lineWrap}
+                richMarkdown={isMarkdown && richMarkdown}
+                markdownEditing={isMarkdown}
+                onFormatStateChange={setFormatState}
                 theme={theme}
                 onChange={(next) => onChangeDraft(path, next)}
                 onSave={() => onSave(path)}

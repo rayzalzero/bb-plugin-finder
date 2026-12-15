@@ -23,6 +23,8 @@ import {
   AUTOSAVE_KEY,
   DIFF_LAYOUT_KEY,
   LINE_WRAP_KEY,
+  MARKDOWN_RICH_DEFAULT,
+  MARKDOWN_RICH_KEY,
   OUTLINE_HEIGHT_KEY,
   OUTLINE_KEY,
   readPref,
@@ -92,6 +94,9 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
   );
   const [lineWrap, setLineWrap] = useState(() => readPrefFlag(LINE_WRAP_KEY, true));
   const [autosave, setAutosave] = useState(() => readPrefFlag(AUTOSAVE_KEY, false));
+  const [richMarkdown, setRichMarkdown] = useState(() =>
+    readPrefFlag(MARKDOWN_RICH_KEY, MARKDOWN_RICH_DEFAULT),
+  );
   const [outlineOpen, setOutlineOpen] = useState(() => readPrefFlag(OUTLINE_KEY, true));
   const [diffLayout, setDiffLayout] = useState<DiffLayout>(
     () => (readPref(DIFF_LAYOUT_KEY, "unified") === "split" ? "split" : "unified"),
@@ -129,6 +134,9 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
   useEffect(() => {
     writePref(AUTOSAVE_KEY, String(autosave));
   }, [autosave]);
+  useEffect(() => {
+    writePref(MARKDOWN_RICH_KEY, String(richMarkdown));
+  }, [richMarkdown]);
   useEffect(() => {
     writePref(OUTLINE_KEY, String(outlineOpen));
   }, [outlineOpen]);
@@ -445,8 +453,10 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
                 tab={activeTab}
                 autosave={autosave}
                 lineWrap={lineWrap}
+                richMarkdown={richMarkdown}
                 onToggleLineWrap={() => setLineWrap((current) => !current)}
                 onToggleAutosave={() => setAutosave((current) => !current)}
+                onToggleRichMarkdown={() => setRichMarkdown((current) => !current)}
                 onChangeDraft={tabs.setDraft}
                 onSave={tabs.save}
                 onReload={tabs.reload}

@@ -153,9 +153,9 @@ export function languageForPath(path: string): string {
  * editor nor an office viewer can open must never be claimed here.
  *
  * Markdown is included: a reference to a `.md` file in chat is exactly the case
- * that should land in this editor, and the opener renders markdown as a preview
- * by default, with the source one click away. BB still lets a user send any
- * extension back to its own preview under Settings → Files.
+ * that should land in this editor, and it opens straight in the editor with its
+ * formatting drawn. BB still lets a user send any extension back to its own
+ * preview under Settings → Files.
  */
 export function openableExtensions(): string[] {
   const extensions = new Set(Object.keys(LANGUAGE_BY_EXTENSION));
@@ -190,9 +190,23 @@ export function isHtmlPath(path: string): boolean {
   return HTML_EXTENSIONS.has(extensionOf(path));
 }
 
+/**
+ * The mode a file opens in, before any stored request.
+ *
+ * Markdown opens in the **editor**, with its formatting drawn by
+ * `lib/markdown-rich.ts`: reading it and fixing a typo are the same act, so
+ * asking for a mode switch first is a click nobody wants. The rendered
+ * read-only preview (Mermaid, tables) stays one toolbar click away. HTML still
+ * opens as a preview because it cannot be edited as text meaningfully, and the
+ * office families render in their own pane whatever the mode says.
+ */
+export function defaultFileViewMode(path: string): FileViewMode {
+  return isMarkdownPath(path) ? "edit" : isHtmlPath(path) ? "preview" : "edit";
+}
+
 /** Files that open as a rendered preview, with the source one click away. */
 export function isPreviewablePath(path: string): boolean {
-  return isMarkdownPath(path) || isHtmlPath(path);
+  return isMarkdownPath(path) || isHtmlPath(path) || isOfficePath(path);
 }
 
 export function formatBytes(bytes: number): string {

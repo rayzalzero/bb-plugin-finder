@@ -28,6 +28,14 @@ import {
   createSearchPanelTarget,
   SearchPanelPortal,
 } from "./SearchPanel.js";
+import { markdownRich } from "@/lib/markdown-rich";
+import {
+  markdownFormatState,
+  markdownKeymap,
+  runMarkdownCommand,
+  type MarkdownCommand,
+  type MarkdownFormatState,
+} from "@/lib/markdown-format";
 import type { LineRange } from "@/lib/mention";
 
 export interface CodeEditorHandle {
@@ -41,6 +49,8 @@ export interface CodeEditorHandle {
   cut(): void;
   /** Paste the clipboard at the caret; no-op before the editor has mounted. */
   paste(): void;
+  /** Run a markdown formatting command against the current selection. */
+  format(command: MarkdownCommand): void;
 }
 
 export interface CodeEditorProps {
@@ -50,6 +60,13 @@ export interface CodeEditorProps {
   language: Extension | null;
   readOnly: boolean;
   lineWrap: boolean;
+  /**
+   * Markdown only: draw the formatting instead of the markup. The extension is
+   * additive, so undo, find, folding, and the outline keep working either way.
+   */
+  richMarkdown: boolean;
+  /** Markdown document: the formatting keymap and the toolbar state apply. */
+  markdownEditing: boolean;
   theme: Extension;
   onChange: (value: string) => void;
   onSave: () => void;
@@ -63,6 +80,8 @@ export interface CodeEditorProps {
   onSelectionChange(range: LineRange | null): void;
   /** Mod-Alt-a: attach the current selection to the prompt. */
   onAttachSelection(): void;
+  /** The formatting the selection is inside, for the toolbar. */
+  onFormatStateChange?(state: MarkdownFormatState): void;
   className?: string;
   handle: CodeEditorHandle;
 }
@@ -92,12 +111,15 @@ export function CodeEditor({
   language,
   readOnly,
   lineWrap,
+  richMarkdown,
+  markdownEditing,
   theme,
   onChange,
   onSave,
   onGoToLine,
   onSelectionChange,
   onAttachSelection,
+  onFormatStateChange,
   className,
   handle,
 }: CodeEditorProps) {
@@ -128,11 +150,15 @@ export function CodeEditor({
   selectionRef.current = onSelectionChange;
   const attachRef = useRef(onAttachSelection);
   attachRef.current = onAttachSelection;
+  const formatStateRef = useRef(onFormatStateChange);
+  formatStateRef.current = onFormatStateChange;
 
   const propExtensions = useRef<readonly Extension[]>([]);
   propExtensions.current = [
     ...(language === null ? [] : [language]),
     ...(lineWrap ? [EditorView.lineWrapping] : []),
+    ...(richMarkdown ? [markdownRich()] : []),
+    ...(markdownEditing ? [keymap.of(markdownKeymap)] : []),
     theme,
     ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
   ];
@@ -189,6 +215,7 @@ export function CodeEditor({
         if (update.docChanged) changeRef.current(update.state.doc.toString());
         if (update.selectionSet || update.docChanged) {
           selectionRef.current(selectedLines(update.state));
+          formatStateRef.current?.(markdownFormatState(update.state));
         }
       }),
     ];
@@ -211,6 +238,7 @@ export function CodeEditor({
     setReadyView(view);
     appliedDocument.current = documentKey;
     selectionRef.current(selectedLines(view.state));
+    formatStateRef.current?.(markdownFormatState(view.state));
 
     handle.openFind = () => {
       view.focus();
@@ -235,6 +263,9 @@ export function CodeEditor({
         void navigator.clipboard.writeText(view.state.sliceDoc(from, to));
         view.dispatch({ changes: { from, to, insert: "" } });
       }
+    };
+    handle.format = (command) => {
+      runMarkdownCommand(view, command);
     };
     handle.paste = () => {
       view.focus();
@@ -274,6 +305,7 @@ export function CodeEditor({
     // A replaced state has a fresh caret; without this the toolbar could still
     // offer the previous file's selected lines.
     selectionRef.current(selectedLines(view.state));
+    formatStateRef.current?.(markdownFormatState(view.state));
   }, [documentKey, value]);
 
   // Same file, new content (reload, save round-trip): apply as one edit so the
@@ -303,7 +335,7 @@ export function CodeEditor({
         ...propExtensions.current,
       ]),
     });
-  }, [language, readOnly, lineWrap, theme]);
+  }, [language, readOnly, lineWrap, markdownEditing, richMarkdown, theme]);
 
   return (
     <>

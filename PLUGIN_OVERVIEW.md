@@ -21,14 +21,24 @@ without leaving BB.
   a sticky file header and a hit opens the file at its line.
 - A CodeMirror editor with syntax highlighting in your BB code theme, find in
   file, go to line, multi-cursor, and code folding.
+- **Rich markdown editing**: edit a `.md` file with its formatting drawn —
+  headings, bold, italic, strikethrough, inline code, links, quotes, fenced code
+  and rules — instead of the markup around it. A formatting toolbar handles the
+  syntax for you: paragraph style, bold, italic, strikethrough, inline code,
+  bullet/numbered/task list, quote, code block, link and divider, each with its
+  keyboard shortcut. Only the element the caret is inside shows its source, so
+  the rest keeps its formatting while a marker is fixed, and one toolbar toggle
+  (remembered) returns the whole file to plain source. Tables and raw HTML stay
+  as source.
 - **Automatic file reloading**: Open files detect changes made on disk by agents
   or external tools, seamlessly refreshing clean tabs while preserving your caret
   and scroll position. Dirty tabs with unsaved edits flag a conflict notice
   instead of clobbering your work.
 - **Auto-save** (off by default) and a **line-wrap** toggle, both remembered
   between sessions.
-- A markdown preview that renders **Mermaid** diagrams with BB's own message
-  renderer, so it looks like the rest of BB.
+- A markdown file that opens **straight in the editor**, formatting drawn and
+  caret ready — plus a read-only preview that renders **Mermaid** diagrams with
+  BB's own message renderer, so it looks like the rest of BB.
 - An **HTML preview** for `.html`/`.htm`: the page renders in a sandboxed iframe,
   so a generated report or a demo runs its own scripts, forms, and dialogs while
   staying out of the editor, the workspace, and BB.
