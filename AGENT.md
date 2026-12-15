@@ -86,7 +86,13 @@ Break one of these and the plugin is wrong, however well the code reads.
     plugin, so fence and setext lines are hidden inline and collapsed by CSS
     instead of removed. The formatting toolbar follows the same rule: its buttons
     dispatch ordinary text edits (`lib/markdown-format.ts`), not a rich-text
-    model, so no round-trip serializer can reformat a file on save.
+    model, so no round-trip serializer can reformat a file on save. The mermaid
+    fence is the one widget that replaces text: the diagram takes the fence
+    line's range while the caret is away — a view-plugin replacement may not
+    span line breaks — and the block's other lines collapse; the diagram's click
+    dispatches the caret into the source, so the reveal rule holds. mermaid
+    loads with the first mermaid fence (a lazy chunk), and its palette follows
+    the editor's painted background.
 
 ## Budgets and caps
 

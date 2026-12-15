@@ -28,8 +28,9 @@ without leaving BB.
   bullet/numbered/task list, quote, code block, link and divider, each with its
   keyboard shortcut. Only the element the caret is inside shows its source, so
   the rest keeps its formatting while a marker is fixed, and one toolbar toggle
-  (remembered) returns the whole file to plain source. Tables and raw HTML stay
-  as source.
+  (remembered) returns the whole file to plain source. A `mermaid` fence draws
+  as its diagram — clicking it puts the caret in the source. Tables and raw
+  HTML stay as source.
 - **Automatic file reloading**: Open files detect changes made on disk by agents
   or external tools, seamlessly refreshing clean tabs while preserving your caret
   and scroll position. Dirty tabs with unsaved edits flag a conflict notice

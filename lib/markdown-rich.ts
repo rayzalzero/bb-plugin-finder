@@ -11,10 +11,11 @@ import {
 
 /**
  * Markdown rendered in place while editing: headings are headings, `**bold**`
- * is bold, and the markup characters are not drawn. The document itself is
- * never touched — every change here is a decoration, so the text that reaches
- * `onChangeDraft` is still exactly the Markdown a user typed, and undo, save,
- * drafts, and the `sha256` guard keep working unchanged.
+ * is bold, a mermaid fence is its diagram, and the markup characters are not
+ * drawn. The document itself is never touched — every change here is a
+ * decoration, so the text that reaches `onChangeDraft` is still exactly the
+ * Markdown a user typed, and undo, save, drafts, and the `sha256` guard keep
+ * working unchanged.
  *
  * The line that holds the caret or selection is left as source ("reveal on
  * cursor"): a user who mistyped a marker can always fix it without leaving the
@@ -65,6 +66,106 @@ class RuleWidget extends WidgetType {
   // A decoration must never swallow a click that belongs to the editor.
   ignoreEvent(): boolean {
     return true;
+  }
+}
+
+type MermaidApi = typeof import("mermaid").default;
+
+// mermaid loads with the first mermaid fence — a chunk no other editor pays
+// for, and the diagram modules inside it load lazily per diagram type.
+let mermaidPromise: Promise<MermaidApi> | null = null;
+
+function loadMermaid(): Promise<MermaidApi> {
+  mermaidPromise ??= import("mermaid").then((module) => module.default);
+  return mermaidPromise;
+}
+
+let mermaidRenderCount = 0;
+
+/**
+ * Whether the editor paints its surface dark. The diagram palette follows it
+ * the way the decoration theme follows `currentColor`: a flowchart drawn in
+ * dark-on-dark is unreadable, and BB's theme is not the OS theme, so the
+ * painted background is the only honest signal.
+ */
+function isDarkSurface(element: HTMLElement): boolean {
+  let node: HTMLElement | null = element;
+  while (node !== null) {
+    const background = getComputedStyle(node).backgroundColor;
+    const parts = /rgba?\(([^)]+)\)/.exec(background)?.[1].split(",").map(Number) ?? [];
+    const alpha = parts.length >= 4 ? parts[3] : 1;
+    if (parts.length >= 3 && alpha >= 0.5) {
+      const [r, g, b] = parts;
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+    }
+    node = node.parentElement;
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+/**
+ * A mermaid fence drawn as its diagram, standing where the block was: the
+ * diagram replaces the fence line and the block's other lines collapse.
+ * The click puts the caret at the start of the mermaid source, which
+ * reveals the block as source — the same reveal-on-cursor rule every other
+ * element follows, so the diagram is one click away from being editable.
+ * Until the diagram arrives (and whenever the mermaid itself does not
+ * parse) the source is what the block shows: it is what the fence holds, so
+ * nothing is ever lost.
+ */
+class MermaidWidget extends WidgetType {
+  constructor(
+    private readonly code: string,
+    private readonly enterAt: number,
+    private readonly view: EditorView,
+  ) {
+    super();
+  }
+
+  toDOM(): HTMLElement {
+    const container = document.createElement("div");
+    container.className = "cm-md-mermaid";
+    container.title = "Click to edit the diagram source";
+    container.setAttribute("aria-label", "Mermaid diagram");
+    const showSource = (): void => {
+      container.textContent = this.code;
+    };
+    showSource();
+    void loadMermaid()
+      .then((mermaid) => {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: isDarkSurface(this.view.dom) ? "dark" : "default",
+        });
+        mermaidRenderCount += 1;
+        return mermaid.render(`cm-md-mermaid-${mermaidRenderCount}`, this.code);
+      })
+      .then(({ svg }) => {
+        // The decoration may have been rebuilt while the render was in
+        // flight; a detached container takes the diagram nowhere.
+        if (!container.isConnected) return;
+        container.innerHTML = svg;
+        // The diagram arrives after CodeMirror measured the placeholder, so
+        // the line box has to be measured again or the diagram clips.
+        this.view.requestMeasure();
+      })
+      .catch(() => {
+        // Bad mermaid is not an error pane: the source is already on show.
+      });
+    container.addEventListener("click", () => {
+      this.view.dispatch({ selection: { anchor: this.enterAt } });
+    });
+    return container;
+  }
+
+  // An unchanged diagram never needs its DOM rebuilt; a changed one does.
+  eq(other: WidgetType): boolean {
+    return other instanceof MermaidWidget && other.code === this.code;
+  }
+
+  // The click is the edit affordance, so the widget keeps it.
+  ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -248,6 +349,35 @@ function buildDecorations(view: EditorView): DecorationSet {
           // the block was closed at all; an unterminated fence ends on code.
           const closeText = lastLine.text.trim();
           const closed = lastLine.number > firstLine.number && /^(`{3,}|~{3,})/.test(closeText);
+          const info = /^\s*(?:`{3,}|~{3,})\s*(\S*)/.exec(firstLine.text)?.[1] ?? "";
+
+          // A mermaid fence draws its diagram while the caret is away from it;
+          // the click — or the caret stepping into the block — reveals the
+          // source, the same reveal-on-cursor rule every other element
+          // follows. An unterminated fence has no diagram to draw.
+          if (
+            info.toLowerCase() === "mermaid" &&
+            closed &&
+            !revealedIn(node.from, node.to) &&
+            !lineActive(node.from, node.to)
+          ) {
+            // The diagram replaces the fence line itself — a replacement
+            // spanning line breaks cannot come from a view plugin — and the
+            // block's other lines collapse to nothing, so the diagram stands
+            // exactly where the block was.
+            const contentFrom = doc.lineAt(node.from).to + 1;
+            const code = doc.sliceString(contentFrom, lastLine.from).replace(/\n$/, "");
+            ranges.push(
+              Decoration.replace({
+                widget: new MermaidWidget(code, contentFrom, view),
+              }).range(firstLine.from, firstLine.to),
+            );
+            for (let number = firstLine.number + 1; number <= lastLine.number; number += 1) {
+              ranges.push(line("cm-md-collapsed").range(doc.line(number).from));
+            }
+            return false;
+          }
+
           hideMarkupLine(firstLine.from, firstLine.to);
           if (closed) hideMarkupLine(lastLine.from, lastLine.to);
           const lastContent = closed ? lastLine.number - 1 : lastLine.number;
@@ -326,6 +456,23 @@ const richTheme = EditorView.theme({
     height: "1px",
     borderTop: "1px solid currentColor",
     opacity: "0.3",
+  },
+  // A mermaid fence's diagram. The source is the placeholder until the diagram
+  // arrives (and the error case), so the container is pre-wrapped monospace;
+  // the diagram itself scales with the editor.
+  ".cm-md-mermaid": {
+    display: "block",
+    width: "100%",
+    padding: "0.35em 0",
+    cursor: "pointer",
+    whiteSpace: "pre",
+    fontFamily: MONOSPACE,
+    fontSize: "0.9em",
+  },
+  ".cm-md-mermaid svg": {
+    display: "block",
+    maxWidth: "100%",
+    height: "auto",
   },
   // A line whose only content was markup. Zero height rather than `display:
   // none`, because CodeMirror measures line boxes and a removed element would
