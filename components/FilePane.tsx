@@ -437,7 +437,8 @@ export function FilePane({
             // markdown is already drawn by the host renderer, and a file the
             // editor cannot edit has nothing to toggle.
             label={richMarkdown ? "Show markdown source" : "Render markdown formatting"}
-            icon="Markdown"
+            glyph="MD"
+            glyphClassName="font-mono font-bold text-[10px]"
             active={richMarkdown}
             onClick={onToggleRichMarkdown}
           />

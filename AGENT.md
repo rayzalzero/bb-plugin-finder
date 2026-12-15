@@ -142,6 +142,10 @@ browser.
   does. Delete a comment that restates its code.
 - No new dependency without a reason the current stack cannot satisfy. The
   CodeMirror packages already cover editing, highlighting, and parsing.
+- `Icon` names resolve against BB's icon catalog (about 180 names); anything
+  else renders as a lightning bolt. The catalog has no bold, italic,
+  strikethrough, quote, or markdown glyph — `PaneToolbarButton` takes a text
+  `glyph` for those instead of an icon.
 - Delete dead code in the same change that makes it dead. No shims, aliases, or
   re-exports for a caller that no longer exists.
 

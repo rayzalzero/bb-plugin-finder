@@ -45,21 +45,24 @@ export function MarkdownToolbar({ state, disabled, onCommand }: MarkdownToolbarP
 
       <PaneToolbarButton
         label="Bold (Ctrl/Cmd+B)"
-        icon="Bold"
+        glyph="B"
+        glyphClassName="font-bold"
         active={active(state?.bold)}
         disabled={disabled}
         onClick={() => onCommand({ kind: "inline", marker: "**" })}
       />
       <PaneToolbarButton
         label="Italic (Ctrl/Cmd+I)"
-        icon="Italic"
+        glyph="I"
+        glyphClassName="italic"
         active={active(state?.italic)}
         disabled={disabled}
         onClick={() => onCommand({ kind: "inline", marker: "*" })}
       />
       <PaneToolbarButton
         label="Strikethrough"
-        icon="Strikethrough"
+        glyph="S"
+        glyphClassName="line-through"
         active={active(state?.strike)}
         disabled={disabled}
         onClick={() => onCommand({ kind: "inline", marker: "~~" })}
@@ -76,21 +79,21 @@ export function MarkdownToolbar({ state, disabled, onCommand }: MarkdownToolbarP
 
       <PaneToolbarButton
         label="Bulleted list"
-        icon="List"
+        glyph={"\u2022"}
         active={active(state?.bullet)}
         disabled={disabled}
         onClick={() => onCommand({ kind: "prefix", prefix: "bullet" })}
       />
       <PaneToolbarButton
         label="Numbered list"
-        icon="ListNumbers"
+        glyph="1."
         active={active(state?.ordered)}
         disabled={disabled}
         onClick={() => onCommand({ kind: "prefix", prefix: "ordered" })}
       />
       <PaneToolbarButton
         label="Task list"
-        icon="Checkbox"
+        icon="ListTodo"
         active={active(state?.task)}
         disabled={disabled}
         onClick={() => onCommand({ kind: "prefix", prefix: "task" })}
@@ -100,14 +103,16 @@ export function MarkdownToolbar({ state, disabled, onCommand }: MarkdownToolbarP
 
       <PaneToolbarButton
         label="Quote"
-        icon="Quote"
+        glyph={"\u275D"}
+        glyphClassName="font-serif"
         active={active(state?.quote)}
         disabled={disabled}
         onClick={() => onCommand({ kind: "prefix", prefix: "quote" })}
       />
       <PaneToolbarButton
         label="Code block"
-        icon="FileCode"
+        glyph="</>"
+        glyphClassName="font-mono text-[10px]"
         disabled={disabled}
         onClick={() => onCommand({ kind: "fence" })}
       />
@@ -119,7 +124,7 @@ export function MarkdownToolbar({ state, disabled, onCommand }: MarkdownToolbarP
       />
       <PaneToolbarButton
         label="Divider"
-        icon="Separator"
+        icon="Minus"
         disabled={disabled}
         onClick={() => onCommand({ kind: "rule" })}
       />

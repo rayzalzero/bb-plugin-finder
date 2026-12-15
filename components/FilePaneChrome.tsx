@@ -5,12 +5,22 @@ import { cn } from "@/lib/utils";
 export function PaneToolbarButton({
   label,
   icon,
+  glyph,
+  glyphClassName,
   onClick,
   active,
   disabled,
 }: {
   label: string;
-  icon: string;
+  /** A BB icon-catalog name; unknown names fall back to a lightning bolt. */
+  icon?: string;
+  /**
+   * A text glyph for what the icon catalog has no icon for — bold, italic,
+   * list bullets and the like. Word and Docs toolbars use letters for the
+   * same reason: the glyphs are the format they toggle.
+   */
+  glyph?: string;
+  glyphClassName?: string;
   onClick(): void;
   active?: boolean;
   disabled?: boolean;
@@ -28,7 +38,13 @@ export function PaneToolbarButton({
         active === true && "bg-accent text-accent-foreground",
       )}
     >
-      <Icon name={icon} aria-hidden className="size-3.5" />
+      {icon !== undefined ? (
+        <Icon name={icon} aria-hidden className="size-3.5" />
+      ) : (
+        <span aria-hidden className={cn("select-none text-xs leading-none", glyphClassName)}>
+          {glyph}
+        </span>
+      )}
     </button>
   );
 }
