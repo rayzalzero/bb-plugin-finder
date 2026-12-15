@@ -92,7 +92,13 @@ Break one of these and the plugin is wrong, however well the code reads.
     span line breaks — and the block's other lines collapse; the diagram's click
     dispatches the caret into the source, so the reveal rule holds. mermaid
     loads with the first mermaid fence (a lazy chunk), and its palette follows
-    the editor's painted background.
+    the editor's painted background. The heading gutter (`markdownHeadingGutter`,
+    in `lib/markdown-rich.ts`) replaces line numbers while rich markdown is on:
+    a `lineNumbers({ formatNumber })` that returns `H1`–`H6` on heading lines
+    and nothing elsewhere — and must return "" for the out-of-range line the
+    gutter measures its width with, since `doc.line` throws there and takes the
+    whole gutter down. A heading keeps its `cm-md-h*` class while edited; only
+    its `#` markers are revealed.
 
 ## Budgets and caps
 

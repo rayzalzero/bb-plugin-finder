@@ -3,6 +3,7 @@ import type { EditorState, Extension, Range } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
+  lineNumbers,
   ViewPlugin,
   WidgetType,
   type DecorationSet,
@@ -35,6 +36,40 @@ const HEADING_LEVEL: Readonly<Record<string, number>> = {
   SetextHeading1: 1,
   SetextHeading2: 2,
 };
+
+/** The heading level a line is, or 0 when it is not a heading. ATX is read from
+ * the text (the tree lags a just-typed `#`), setext from the tree — which knows
+ * whether the underline belongs to the paragraph or is a thematic break. */
+function headingLevelAt(state: EditorState, lineNo: number): number {
+  const line = state.doc.line(lineNo);
+  const atx = /^(#{1,6})(?:\s|$)/.exec(line.text);
+  if (atx !== null) return atx[1].length;
+  const tree = syntaxTree(state);
+  let node = tree.resolveInner(line.from, 1);
+  while (node.parent !== null) {
+    if (node.name === "SetextHeading1") return 1;
+    if (node.name === "SetextHeading2") return 2;
+    node = node.parent;
+  }
+  return 0;
+}
+
+/**
+ * The markdown editor's gutter: a heading level sits beside a heading line,
+ * the way a WYSIWYG markdown editor labels its blocks — no line numbers on
+ * prose. A line that is not a heading has no label at all.
+ */
+export function markdownHeadingGutter(): Extension {
+  return lineNumbers({
+    formatNumber: (lineNo, state) => {
+      // The gutter measures its width with a spacer line past the end of the
+      // document; `doc.line` throws there, which takes the whole gutter down.
+      if (lineNo < 1 || lineNo > state.doc.lines) return "";
+      const level = headingLevelAt(state, lineNo);
+      return level === 0 ? "" : `H${level}`;
+    },
+  });
+}
 
 /**
  * A replacement with no widget: the range stays in the document and only stops
@@ -242,6 +277,16 @@ function buildDecorations(view: EditorView): DecorationSet {
       const firstLine = doc.lineAt(node.from);
       const lastLine = doc.lineAt(node.to);
 
+      // A heading stays a heading while it is being edited — the caret only
+      // brings the `#` markers back, the way a WYSIWYG editor does; the block
+      // itself never shrinks back to prose.
+      const heading = HEADING_LEVEL[name];
+      if (heading !== undefined) {
+        decorateLines(node.from, node.to, line(`cm-md-h${heading}`));
+        if (revealedIn(node.from, node.to)) return false;
+        return;
+      }
+
       // A node the caret is inside is shown as source, subtree included: that
       // is what makes `**` and `#` editable. Block nodes are multi-line and
       // keep their own styling (a quote stays a quote) while the caret is in
@@ -249,12 +294,6 @@ function buildDecorations(view: EditorView): DecorationSet {
       // of a line keeps its formatting while a neighbouring word is edited.
       if (firstLine.number === lastLine.number && revealedIn(node.from, node.to)) {
         return false;
-      }
-
-      const heading = HEADING_LEVEL[name];
-      if (heading !== undefined) {
-        decorateLines(node.from, node.to, line(`cm-md-h${heading}`));
-        return;
       }
 
       switch (name) {
@@ -420,12 +459,48 @@ const richPlugin = ViewPlugin.fromClass(
  * has to follow the editor's own theme (`currentColor`) in both light and dark.
  */
 const richTheme = EditorView.theme({
-  ".cm-md-h1": { fontSize: "1.65em", fontWeight: "700", lineHeight: "1.35" },
-  ".cm-md-h2": { fontSize: "1.4em", fontWeight: "700", lineHeight: "1.4" },
-  ".cm-md-h3": { fontSize: "1.2em", fontWeight: "600" },
-  ".cm-md-h4": { fontSize: "1.08em", fontWeight: "600" },
-  ".cm-md-h5": { fontSize: "1em", fontWeight: "600" },
-  ".cm-md-h6": { fontSize: "0.95em", fontWeight: "600", opacity: "0.8" },
+  // Prose reads as a document: the Vditor scale (the editor vscode-office
+  // embeds), a roomier line height, and no active-line band. The editor font
+  // stays what the code theme gives it — VSCodium's markdown editor keeps the
+  // monospace face for prose too.
+  ".cm-scroller": {
+    lineHeight: "1.7",
+  },
+  ".cm-content": { padding: "12px 24px 48px" },
+  ".cm-activeLine": { backgroundColor: "transparent" },
+  ".cm-gutters": { backgroundColor: "transparent", border: "none" },
+  ".cm-lineNumbers .cm-gutterElement": {
+    minWidth: "2.2em",
+    padding: "0 10px 0 0",
+    textAlign: "right",
+    fontSize: "10px",
+    letterSpacing: "0.04em",
+  },
+  ".cm-md-h1": {
+    fontSize: "1.75em",
+    fontWeight: "600",
+    lineHeight: "1.25",
+    paddingTop: "0.45em",
+    paddingBottom: "0.2em",
+    borderBottom: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
+  },
+  ".cm-md-h2": {
+    fontSize: "1.55em",
+    fontWeight: "600",
+    lineHeight: "1.25",
+    paddingTop: "0.4em",
+    paddingBottom: "0.15em",
+    borderBottom: "1px solid color-mix(in srgb, currentColor 16%, transparent)",
+  },
+  ".cm-md-h3": {
+    fontSize: "1.38em",
+    fontWeight: "600",
+    lineHeight: "1.25",
+    paddingTop: "0.35em",
+  },
+  ".cm-md-h4": { fontSize: "1.25em", fontWeight: "600", lineHeight: "1.25", paddingTop: "0.3em" },
+  ".cm-md-h5": { fontSize: "1.13em", fontWeight: "600", paddingTop: "0.25em" },
+  ".cm-md-h6": { fontSize: "1em", fontWeight: "600" },
   ".cm-md-em": { fontStyle: "italic" },
   ".cm-md-strong": { fontWeight: "700" },
   ".cm-md-strike": { textDecoration: "line-through", opacity: "0.7" },
@@ -442,7 +517,9 @@ const richTheme = EditorView.theme({
   ".cm-md-task": { opacity: "0.85" },
   ".cm-md-quote": {
     borderLeft: "3px solid color-mix(in srgb, currentColor 35%, transparent)",
-    paddingLeft: "0.8em",
+    paddingLeft: "0.9em",
+    paddingTop: "0.1em",
+    paddingBottom: "0.1em",
     opacity: "0.85",
   },
   ".cm-md-codeblock": {
@@ -488,5 +565,5 @@ const richTheme = EditorView.theme({
 
 /** The rich-markdown extension: decorations plus the styles they rely on. */
 export function markdownRich(): Extension {
-  return [richTheme, richPlugin];
+  return [richPlugin, richTheme];
 }

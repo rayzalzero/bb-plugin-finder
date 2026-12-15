@@ -23,14 +23,17 @@ without leaving BB.
   file, go to line, multi-cursor, and code folding.
 - **Rich markdown editing**: edit a `.md` file with its formatting drawn —
   headings, bold, italic, strikethrough, inline code, links, quotes, fenced code
-  and rules — instead of the markup around it. A formatting toolbar handles the
-  syntax for you: paragraph style, bold, italic, strikethrough, inline code,
-  bullet/numbered/task list, quote, code block, link and divider, each with its
-  keyboard shortcut. Only the element the caret is inside shows its source, so
-  the rest keeps its formatting while a marker is fixed, and one toolbar toggle
-  (remembered) returns the whole file to plain source. A `mermaid` fence draws
-  as its diagram — clicking it puts the caret in the source. Tables and raw
-  HTML stay as source.
+  and rules — instead of the markup around it. A markdown file reads as a
+  document, the way VSCodium's markdown editor draws it: heading levels are
+  labelled `H1`–`H6` in the gutter (no line numbers on prose), headings get the
+  Vditor type scale with a rule under H1/H2, and the active-line band is gone.
+  A formatting toolbar handles the syntax for you: paragraph style, bold,
+  italic, strikethrough, inline code, bullet/numbered/task list, quote, code
+  block, link and divider, each with its keyboard shortcut. Only the element
+  the caret is inside shows its source, so the rest keeps its formatting while
+  a marker is fixed, and one toolbar toggle (remembered) returns the whole file
+  to plain source. A `mermaid` fence draws as its diagram — clicking it puts
+  the caret in the source. Tables and raw HTML stay as source.
 - **Automatic file reloading**: Open files detect changes made on disk by agents
   or external tools, seamlessly refreshing clean tabs while preserving your caret
   and scroll position. Dirty tabs with unsaved edits flag a conflict notice

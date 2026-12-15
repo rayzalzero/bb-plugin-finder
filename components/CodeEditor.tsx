@@ -28,7 +28,7 @@ import {
   createSearchPanelTarget,
   SearchPanelPortal,
 } from "./SearchPanel.js";
-import { markdownRich } from "@/lib/markdown-rich";
+import { markdownRich, markdownHeadingGutter } from "@/lib/markdown-rich";
 import {
   markdownFormatState,
   markdownKeymap,
@@ -157,16 +157,24 @@ export function CodeEditor({
   propExtensions.current = [
     ...(language === null ? [] : [language]),
     ...(lineWrap ? [EditorView.lineWrapping] : []),
+    // A rich markdown document replaces the line-number gutter with a heading
+    // label gutter: prose has no line numbers to read, and the WYSIWYG
+    // editors (Vditor, VSCodium's) label blocks instead. Plain source keeps
+    // the line numbers.
+    markdownEditing && richMarkdown ? markdownHeadingGutter() : lineNumbers(),
+    // The document theme comes first: the rich-markdown theme rebuilds the
+    // chrome (heading gutter, roomier prose, no active-line band) and must win
+    // over the code theme's editor chrome.
+    theme,
     ...(richMarkdown ? [markdownRich()] : []),
     ...(markdownEditing ? [keymap.of(markdownKeymap)] : []),
-    theme,
     ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
   ];
 
   const staticExtensions = useRef<readonly Extension[]>([]);
   if (staticExtensions.current.length === 0) {
     staticExtensions.current = [
-      lineNumbers(),
+      highlightActiveLineGutter(),
       highlightActiveLineGutter(),
       highlightSpecialChars(),
       history(),
