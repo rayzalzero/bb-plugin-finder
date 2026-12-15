@@ -120,6 +120,22 @@ const VDITOR_ASSET_ROUTES: Readonly<Record<string, string>> = {
   "/vditor/katex/katex.min.js": "vendor/vditor-katex/katex.min.js",
   "/vditor/katex/mhchem.min.js": "vendor/vditor-katex/mhchem.min.js",
   "/vditor/katex/katex.min.css": "vendor/vditor-katex/katex.min.css",
+  // Vditor also builds some URLs from its `cdn` option as
+  // `{cdn}/dist/js/...` (i18n, icons, Lute, highlight, KaTeX, Mermaid).
+  // Our cdn base already ends at `/vditor`, so alias that whole shape to the
+  // same closed vendor map instead of letting those requests 404 and leave
+  // the editor uninitialised (blank pane).
+  "/vditor/dist/js/i18n/en_US.js": "vendor/vditor-i18n/en_US.js",
+  "/vditor/dist/js/icons/ant.js": "vendor/vditor-icons/ant.js",
+  "/vditor/dist/js/lute/lute.min.js": "vendor/vditor-lute/lute.min.js",
+  "/vditor/dist/js/mermaid/mermaid.min.js": "vendor/mermaid.min.js",
+  "/vditor/dist/js/highlight.js/styles/github.min.css": "vendor/vditor-hljs/github.min.css",
+  "/vditor/dist/js/highlight.js/styles/github-dark.min.css": "vendor/vditor-hljs/github-dark.min.css",
+  "/vditor/dist/js/highlight.js/highlight.min.js": "vendor/vditor-hljs-js/highlight.min.js",
+  "/vditor/dist/js/highlight.js/third-languages.js": "vendor/vditor-hljs-js/third-languages.js",
+  "/vditor/dist/js/katex/katex.min.js": "vendor/vditor-katex/katex.min.js",
+  "/vditor/dist/js/katex/mhchem.min.js": "vendor/vditor-katex/mhchem.min.js",
+  "/vditor/dist/js/katex/katex.min.css": "vendor/vditor-katex/katex.min.css",
 };
 
 for (const fontFile of [
@@ -146,6 +162,8 @@ for (const fontFile of [
   "KaTeX_Typewriter-Regular.woff2", "KaTeX_Typewriter-Regular.woff", "KaTeX_Typewriter-Regular.ttf",
 ]) {
   (VDITOR_ASSET_ROUTES as Record<string, string>)[`/vditor/katex/fonts/${fontFile}`] =
+    `vendor/vditor-katex/fonts/${fontFile}`;
+  (VDITOR_ASSET_ROUTES as Record<string, string>)[`/vditor/dist/js/katex/fonts/${fontFile}`] =
     `vendor/vditor-katex/fonts/${fontFile}`;
 }
 
