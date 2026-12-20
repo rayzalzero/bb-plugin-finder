@@ -2,11 +2,16 @@
  * Refresh the vendored Vditor/Lute/Mermaid browser assets from node_modules.
  *
  * The live Markdown preview (Vditor IR mode) expects its parser, icons, i18n,
- * highlight/KaTeX styles and Mermaid under this plugin's HTTP namespace, not
- * a public CDN. The server serves only the closed map in `server.ts`, so the
- * copies here must stay in sync with the installed package versions.
+ * highlight/KaTeX styles, emoji images and Mermaid under this plugin's HTTP
+ * namespace, not a public CDN. The server serves only the closed map in
+ * `server.ts`, so the copies here must stay in sync with the installed
+ * `vditor` package.
  *
- * Run after upgrading `vditor` or `mermaid`.
+ * Mermaid comes from Vditor's own `dist/js/mermaid` (v11.6.0, the build its
+ * `mermaidRender` pins with `?v=11.6.0` and configures through the `mermaid`
+ * global). The standalone `mermaid` package (v12) is only for the frontend
+ * bundle's export and source-editor diagram widget; its global name and
+ * config shape differ, so copying it here breaks the live editor.
  */
 import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
@@ -31,7 +36,8 @@ await Promise.all([
   copyFile("vditor/dist/js/i18n/en_US.js", "vendor/vditor-i18n/en_US.js"),
   copyFile("vditor/dist/js/icons/ant.js", "vendor/vditor-icons/ant.js"),
   copyFile("vditor/dist/js/lute/lute.min.js", "vendor/vditor-lute/lute.min.js"),
-  copyFile("mermaid/dist/mermaid.min.js", "vendor/mermaid.min.js"),
+  copyFile("vditor/dist/js/mermaid/mermaid.min.js", "vendor/mermaid.min.js"),
+  copyDir("vditor/dist/images/emoji", "vendor/vditor-emoji"),
   copyFile("vditor/dist/css/content-theme/light.css", "vendor/vditor-content-theme/light.css"),
   copyFile("vditor/dist/css/content-theme/dark.css", "vendor/vditor-content-theme/dark.css"),
   copyFile("vditor/dist/js/highlight.js/styles/github.min.css", "vendor/vditor-hljs/github.min.css"),

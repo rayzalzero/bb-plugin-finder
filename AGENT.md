@@ -8,8 +8,9 @@ code, and follow it over generic habits.
 A BB plugin (`bb-plugin-finder`, marketplace id **finder**) that browses, edits,
 and previews the files of a workspace behind a project, an environment, or a
 thread — code, markdown, HTML, images, and office documents (spreadsheets,
-Word, slides, PDF, eBook) in viewers modelled on VS Code's Office Viewer. It
-registers four frontend surfaces and one CLI command, and reads and
+Word, slides, PDF, eBook, Parquet, PSD, XMind, fonts, ICNS, HEIC, TIFF, SVG,
+archives) in viewers modelled on VS Code's Office Viewer. It registers four
+frontend surfaces and one CLI command, and reads and
 writes files through BB's host-aware file API so a workspace on another machine
 behaves like a local one.
 
@@ -20,8 +21,8 @@ behaves like a local one.
 | `server.ts` | The backend: scope resolution (thread → environment → project), the RPC contract, listing, read/write with compare-and-swap, create/rename/remove/upload, content search, the `@`-mention provider, the `bb finder` CLI, and the `excludedDirectories` setting. |
 | `app.tsx` | The frontend entry: `navPanel` (the Finder page), `threadPanelAction` (the Finder tab beside a thread), `experimental_threadHeaderAction` (the folder toggle), and `fileOpener` (routes BB file references into `FileOpenerTab`). |
 | `components/` | `Workspace` is the shell and layout. `Explorer` is the tree and its context menu. `OutlinePanel` is the symbol tree under it. `ChangesList` is the uncommitted change set and `DiffView` one file's diff (unified or split). `FilePane`/`FileView`/`FileOpenerTab` render a file; `CodeEditor` is CodeMirror; `MarkdownToolbar` is the markdown formatting row; `FilePaneChrome` holds the shared toolbar/notice/empty-pane pieces. The `use-*` files are the state hooks. |
-| `components/office/` | The office viewers, one lazy chunk each: `OfficeViewer` is the dispatcher and defines the handle contract the pane flushes on save; `SheetViewer` is a virtualized spreadsheet grid over SheetJS; `WordViewer` wraps the DOCX WYSIWYG editor; `SlideViewer`, `PdfViewer`, and `EpubViewer` are read-only renders (pptx on a canvas, pdf.js, epub.js). |
-| `lib/` | Pure helpers: path arithmetic (`relpath`, `paths`), tree building and filtering (`tree`), content-search matching (`search`), language detection (`file-kind`), the language→CodeMirror extension map (`editor-language`), the theme bridge (`editor-theme`), the outline extractor (`outline`), the rich-markdown decoration layer (`markdown-rich`), markdown formatting commands and their toolbar state (`markdown-format`), the unified-patch splitter (`diff-parse`), the git change presentation (`git-status`), route parsing (`route`), editor preferences (`prefs`), and per-workspace memory (`workspace-state`). |
+| `components/office/` | The office viewers, one lazy chunk each: `OfficeViewer` is the dispatcher and defines the handle contract the pane flushes on save; `SheetViewer` is a virtualized spreadsheet grid with an ExcelJS write-back model; `WordViewer` wraps the DOCX WYSIWYG editor; `SlideViewer`, `PdfViewer`, and `EpubViewer` are read-only renders (pptx on a canvas, pdf.js, epub.js); `ParquetViewer`, `PsdViewer`, `XmindViewer`, `FontViewer`, `IcnsViewer`, `HeicViewer`, `TiffViewer`, `SvgViewer`, and `ArchiveViewer` cover the remaining kinds. |
+| `lib/` | Pure helpers: path arithmetic (`relpath`, `paths`), tree building and filtering (`tree`), content-search matching (`search`), language detection (`file-kind`), the language→CodeMirror extension map (`editor-language`), the theme bridge (`editor-theme`), the outline extractor (`outline`), the rich-markdown decoration layer (`markdown-rich`), markdown formatting commands and their toolbar state (`markdown-format`), spreadsheet parsing/writing (`sheet-format`, `sheet-metrics`, `xlsx-io`, `xlsx-sort-state`, `csv-encoding`), binary parsers (`icns`, `tar`), markdown HTML/DOCX export (`markdown-export`), downloads (`download`), the unified-patch splitter (`diff-parse`), the git change presentation (`git-status`), route parsing (`route`), editor preferences (`prefs`), and per-workspace memory (`workspace-state`). |
 | `skills/finder/SKILL.md` | The bundled agent skill: how an agent should call `bb finder` before touching workspace paths. |
 | `PLUGIN_OVERVIEW.md` | The marketplace long-form description. The store shows it verbatim, so treat it as a product surface, not as notes. |
 
@@ -88,7 +89,15 @@ Break one of these and the plugin is wrong, however well the code reads.
     `scripts/copy-vendor-assets.mjs` (also wired into `prebuild`). Never point
     Vditor at a public CDN from a local checkout. The CodeMirror rich layer in
     `lib/markdown-rich.ts` remains the source-editor view and follows the next
-    rule.
+    rule. Two asset facts worth remembering: Mermaid must be copied from
+    `vditor/dist/js/mermaid` (v11.6.0 — the build `mermaidRender` pins with
+    `?v=11.6.0` and drives through the `mermaid` global), not the standalone
+    `mermaid` package (v12), whose global/config differ; and the live editor
+    keeps Vditor's own IR toolbar plus `:emoji:` hints, so `vendor/vditor-emoji`
+    is on the closed map too (`/vditor/images/emoji/...` and the
+    `dist/images/emoji/...` alias). The toolbar omits entries whose panels
+    leave the closed map (`code-theme`, `content-theme`, `export`, `devtools`,
+    `info`, `help`) and `edit-mode`/`both` (the pane owns the source toggle).
 13. **Rich markdown is decoration only.** The layer in `lib/markdown-rich.ts`
     never dispatches a transaction and never rewrites text, so the draft, the
     save guard, undo history, and the outline stay the ones the editor already
@@ -112,6 +121,21 @@ Break one of these and the plugin is wrong, however well the code reads.
     whole gutter down. A heading keeps its `cm-md-h*` class while edited; only
     its `#` markers are revealed.
 
+14. **Markdown export is client-side; archive extraction goes through one RPC.**
+    "Export as HTML/DOCX" builds the file in the browser from the current draft
+    (`lib/markdown-export.ts`: `marked` + KaTeX inline + Mermaid rendered to SVG
+    for HTML, a small OOXML package with JSZip for DOCX) and hands it to a blob
+    download — no server round-trip, no Chromium. Archive extraction never writes
+    from the viewer: `ArchiveViewer` sends selected entries' base64 through the
+    `extractArchive` RPC, which normalizes every relative path, refuses `..` and
+    absolute segments, writes with `createParents`, and publishes one structure
+    change for the workspace.
+15. **Live-editor callouts are attribute-only decoration.** Vditor's bundled
+    Lute has no callout node, so `> [!NOTE]` stays an ordinary blockquote whose
+    text is unchanged. `LiveMarkdownEditor` adds a `data-callout` attribute via a
+    coalesced `MutationObserver`; the visible label is a CSS pseudo-element, so
+    the DOM that `VditorIRDOM2Md` serializes back never carries synthetic text.
+
 ## Budgets and caps
 
 These exist because the surface would otherwise hang; do not raise one without
@@ -122,7 +146,11 @@ measuring the cost.
 | `LOCAL_ENTRY_LIMIT` / `REMOTE_ENTRY_LIMIT` | `server.ts` | BB's own recursive listing stops at 10k; a local walk gets 40k. The page says when it truncated. |
 | `MAX_EDITABLE_BYTES` | `server.ts` | Text past 4 MB opens read-only. |
 | `MAX_INLINE_IMAGE_BYTES` | `server.ts` | Inline images round-trip as base64 over RPC. |
-| `MAX_OFFICE_BYTES` | `server.ts` | Office binaries round-trip as base64 over RPC like images, but a deck or an image-heavy document is legitimately far larger; past 16 MB the pane says so instead of transferring what the parser would barely survive. |
+| `MAX_OFFICE_BYTES` | `server.ts` | Office binaries round-trip as base64 over RPC like images, but a deck or an image-heavy document is legitimately far larger; past 16 MB the pane says so instead of transferring what the parser would barely survive. Every `OfficeKind` (spreadsheets, Parquet, PSD, XMind, fonts, ICNS, HEIC, TIFF, SVG, archives) is read through this same cap. |
+| `MAX_ROWS` / `MAX_COLS` | `lib/sheet-metrics.ts` | The sheet viewer's virtual grid caps at 200k rows and 10k columns; larger ranges are not indexed. |
+| `MAX_LISTED_ENTRIES` / `EXTRACT_BATCH_BYTES` | `components/office/ArchiveViewer.tsx` | Archive listing stops at 5,000 entries (and says so); extraction sends at most 4 MB of base64 per `extractArchive` call. |
+| `PAGE_SIZE` | `components/office/ParquetViewer.tsx` | A Parquet table renders 100 rows at a time; the whole column set is read eagerly by hyparquet. |
+| `MAX_GLYPHS` | `components/office/FontViewer.tsx` | The glyph grid draws at most the first 1,200 glyphs in canvas cells so a CJK font does not allocate tens of thousands of canvases. |
 | `SEARCH_MAX_FILES` / `SEARCH_MAX_MATCHES` / `SEARCH_MAX_FILE_BYTES` | `server.ts` | A content search is bounded three ways and reports when it stopped early. |
 | `CLI_READ_MAX_BYTES` | `server.ts` | BB rejects a plugin command whose output passes 1 MiB. |
 | `MARKDOWN_PREVIEW_MAX_CHARS` | `lib/file-kind.ts` | The host markdown renderer parses synchronously with no virtualization. |
@@ -206,5 +234,14 @@ The short version:
   markdown's extension, and a CommonMark renderer either prints the components
   as text or drops them.
 - Content search never decodes binary extensions, and skips
-  `.docx`/`.xlsx`/`.pptx`, because decoding one as UTF-8 reports matches inside
-  a file the plugin cannot actually read.
+  `.docx`/`.xlsx`/`.pptx` (plus Parquet, PSD, XMind, ICNS, HEIC and tar/vsix),
+  because decoding one as UTF-8 reports matches inside a file the plugin cannot
+  actually read.
+- **Wiki-links** (`[[note]]`) are not implemented: Lute's vendored build has no
+  wiki-link node, so a vault-style link is exported as its raw Markdown text.
+  Supporting them properly needs a resolver RPC and a note graph, which is
+  outside the viewer's boundary.
+- Inserting an image into a Markdown file uses the existing `upload` RPC and
+  lands the file beside the document; the reference it writes is the file name
+  relative to the document. Drag-and-drop and clipboard paste of an image both
+  go through that path.

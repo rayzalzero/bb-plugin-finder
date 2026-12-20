@@ -328,10 +328,10 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
         {isTreeOpen ? (
           <>
             <div
-              className="flex min-h-0 shrink-0 flex-col"
+              className="flex min-h-0 shrink-0 flex-col overflow-hidden"
               style={{ width: `${explorerWidth}px` }}
             >
-              <div className="min-h-0 flex-1">
+              <div className="min-h-0 flex-1 overflow-hidden">
                 {treeMode === "search" ? (
                   <ContentSearch
                     search={contentSearch}
@@ -451,6 +451,7 @@ function WorkspaceState({ scope, filePath, onOpenPath }: WorkspaceProps) {
             ) : (
               <FileView
                 tab={activeTab}
+                scope={scope}
                 autosave={autosave}
                 lineWrap={lineWrap}
                 richMarkdown={richMarkdown}

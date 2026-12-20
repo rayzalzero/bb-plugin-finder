@@ -248,7 +248,7 @@ export function Explorer({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden border-0">
       <div className="flex items-center gap-1 px-2 py-1.5">
         <div className="relative min-w-0 flex-1">
           <Icon

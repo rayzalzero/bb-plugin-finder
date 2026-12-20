@@ -79,43 +79,70 @@ export function OutlinePanel({
 }: OutlinePanelProps) {
   const dragStartY = useRef(0);
   const dragStartHeight = useRef(height);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   if (!open) return null;
 
   return (
     <div
-      // `max-h-[70%]` is the backstop: the sidebar can be short, and a height
-      // remembered from a tall window must not push the tree out of sight.
-      className="flex max-h-[70%] shrink-0 flex-col"
-      style={{ height }}
+      ref={containerRef}
+      // Own scroll container so fullscreen/content scroll doesn't drag the outline with it.
+      // Borderless: no top/left/right/bottom border — the handle itself is the divider.
+      className="group/outline flex shrink-0 flex-col overflow-hidden border-0"
+      style={{ height, border: 0, borderTop: 0, maxHeight: "70%" }}
     >
       <div
         role="separator"
         aria-orientation="horizontal"
-        aria-label="Resize the outline"
+        aria-label="Drag to resize outline — ArrowUp/Down also works"
         tabIndex={0}
+        title="Drag to resize — scroll wheel also works"
         onPointerDown={(event) => {
           dragStartY.current = event.clientY;
-          // Measured, not the prop: `max-h-[70%]` can render the panel shorter
-          // than the height it remembers, and a drag must start from what the
-          // user is actually grabbing or the first move jumps.
           dragStartHeight.current =
             event.currentTarget.parentElement?.getBoundingClientRect().height ?? height;
-          event.currentTarget.setPointerCapture(event.pointerId);
+          (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+          document.body.style.cursor = "row-resize";
+          document.body.style.userSelect = "none";
         }}
         onPointerMove={(event) => {
-          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-          // Dragging up grows the panel, so the delta is inverted.
+          if (!(event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) return;
           onResize(dragStartHeight.current - (event.clientY - dragStartY.current));
         }}
         onPointerUp={(event) => {
-          event.currentTarget.releasePointerCapture(event.pointerId);
+          document.body.style.cursor = "";
+          document.body.style.userSelect = "";
+          (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
+        }}
+        onWheel={(event) => {
+          if (event.deltaY === 0) return;
+          event.preventDefault();
+          onResize(height - event.deltaY);
         }}
         onKeyDown={(event) => {
-          if (event.key === "ArrowUp") onResize(height + 16);
-          if (event.key === "ArrowDown") onResize(height - 16);
+          if (event.key === "ArrowUp") { event.preventDefault(); onResize(height + 24); }
+          if (event.key === "ArrowDown") { event.preventDefault(); onResize(height - 24); }
+          if (event.key === "Home") { event.preventDefault(); onResize(640); }
+          if (event.key === "End") { event.preventDefault(); onResize(80); }
         }}
-        className="h-1.5 shrink-0 cursor-row-resize bg-transparent hover:bg-accent"
-      />
+        onDoubleClick={() => {
+          onResize(height > 300 ? 140 : 420);
+        }}
+        className="group/handle relative flex shrink-0 cursor-row-resize items-center justify-center border-0 bg-transparent hover:bg-accent/40 active:bg-accent/60"
+        style={{ height: 10, minHeight: 10, borderStyle: "none" as const, touchAction: "none" }}
+      >
+        <span
+          aria-hidden
+          className="rounded-full bg-border opacity-70 transition-all group-hover/handle:w-10 group-hover/handle:bg-foreground/30 group-active/handle:bg-foreground/50"
+          style={{ height: 4, width: 32, display: "block" }}
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute whitespace-nowrap rounded bg-foreground px-1.5 py-0.5 text-[10px] leading-none text-background opacity-0 shadow transition-opacity group-hover/handle:opacity-100"
+          style={{ top: -22, left: "50%", transform: "translateX(-50%)" }}
+        >
+          Drag or scroll • double-click to toggle
+        </span>
+      </div>
       <div className="flex items-center gap-1 px-2 py-1">
         <Icon name="Layers" aria-hidden className="size-3 text-muted-foreground" />
         <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">

@@ -31,7 +31,15 @@ import {
   officeLabel,
   type FileViewMode,
 } from "@/lib/file-kind";
-import type { OfficeHandle } from "./office/OfficeViewer";
+import { OfficeScopeContext, type OfficeHandle } from "./office/OfficeViewer";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { downloadBytes } from "@/lib/download";
+import type { ScopeRef } from "@/lib/route";
 import { languageExtension } from "@/lib/editor-language";
 import { editorTheme } from "@/lib/editor-theme";
 import { formatLineRange, rangeForSelectedText, type BlockSpan, type LineRange } from "@/lib/mention";
@@ -86,6 +94,8 @@ export interface FilePaneProps {
   officeDocument: string | null;
   /** The office pane registers its serializer here; Save flushes it first. */
   officeHandle: OfficeHandle;
+  /** Workspace scope, for an office viewer that calls an RPC of its own. */
+  scope?: ScopeRef | null;
   onReload(path: string): void;
   onSetMode(path: string, mode: FileViewMode): void;
   onCopyContent(path: string, text: string): void;
@@ -122,6 +132,7 @@ export function FilePane({
   onSave,
   officeDocument,
   officeHandle,
+  scope = null,
   onReload,
   onSetMode,
   onCopyContent,
@@ -147,6 +158,8 @@ export function FilePane({
   const [formatState, setFormatState] = useState<MarkdownFormatState | null>(null);
   /** The rendered-markdown container, for reading a DOM selection out of it. */
   const previewRef = useRef<HTMLDivElement | null>(null);
+  const [exporting, setExporting] = useState<"html" | "docx" | null>(null);
+  const [speaking, setSpeaking] = useState(false);
 
   const isText = file !== null && file.kind === "text";
   const isOffice = file !== null && file.kind === "office";
@@ -333,6 +346,65 @@ export function FilePane({
     [officeHandle, onSave, path],
   );
 
+  const exportMarkdown = useCallback(
+    async (format: "html" | "docx") => {
+      if (text === null) return;
+      setExporting(format);
+      try {
+        const module = await import("@/lib/markdown-export");
+        const stem = path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "") || "document";
+        if (format === "html") {
+          const html = await module.exportMarkdownHtml(text, { title: stem });
+          downloadBytes(`${stem}.html`, new TextEncoder().encode(html), "text/html;charset=utf-8");
+        } else {
+          const bytes = await module.exportMarkdownDocx(text);
+          downloadBytes(
+            `${stem}.docx`,
+            bytes,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          );
+        }
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : "Export failed");
+      } finally {
+        setExporting(null);
+      }
+    },
+    [path, text],
+  );
+
+  // Read-aloud: the browser's own speech engine speaks the document's text,
+  // which is enough for a proofreading pass without bundling audio.
+  const toggleSpeech = useCallback(() => {
+    if (typeof window.speechSynthesis === "undefined") {
+      toast.error("This browser cannot read text aloud");
+      return;
+    }
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    if (text === null) return;
+    const spoken = text
+      .replace(/^---[\s\S]*?---\s*/, "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/[#>*_`~\[\]()!-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (spoken === "") return;
+    const utterance = new SpeechSynthesisUtterance(spoken);
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+    setSpeaking(true);
+  }, [speaking, text]);
+
+  useEffect(() => () => {
+    if (typeof window.speechSynthesis !== "undefined") window.speechSynthesis.cancel();
+  }, []);
+
   const jumpToLine = useCallback(() => {
     const line = Number.parseInt(goToLineValue, 10);
     setGoToLineOpen(false);
@@ -444,6 +516,44 @@ export function FilePane({
             onClick={onToggleRichMarkdown}
           />
         ) : null}
+        {isMarkdown && isText ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                title="Export Markdown"
+                aria-label="Export Markdown"
+                disabled={text === null || !isText || exporting !== null}
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-40"
+              >
+                <Icon name="Download" aria-hidden className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem
+                disabled={exporting !== null}
+                onSelect={() => void exportMarkdown("html")}
+              >
+                Export as HTML
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={exporting !== null}
+                onSelect={() => void exportMarkdown("docx")}
+              >
+                Export as DOCX
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {isMarkdown && isText && mode === "preview" ? (
+          <PaneToolbarButton
+            label={speaking ? "Stop reading aloud" : "Read aloud"}
+            glyph={speaking ? "■" : "▶"}
+            glyphClassName="text-[9px]"
+            active={speaking}
+            onClick={toggleSpeech}
+          />
+        ) : null}
         <PaneToolbarButton
           label="Copy file contents"
           icon="Copy"
@@ -538,15 +648,17 @@ export function FilePane({
                   </PaneCentered>
                 }
               >
-                <OfficeViewer
-                  path={path}
-                  kind={file.office}
-                  value={officeDocument ?? ""}
-                  encoding={file.encoding}
-                  handle={officeHandle}
-                  onChange={(next) => onChangeDraft(path, next)}
-                  onRequestSave={() => requestSave()}
-                />
+                <OfficeScopeContext.Provider value={scope}>
+                  <OfficeViewer
+                    path={path}
+                    kind={file.office}
+                    value={officeDocument ?? ""}
+                    encoding={file.encoding}
+                    handle={officeHandle}
+                    onChange={(next) => onChangeDraft(path, next)}
+                    onRequestSave={() => requestSave()}
+                  />
+                </OfficeScopeContext.Provider>
               </Suspense>
             ) : file.kind === "image" ? (
               <div className="flex h-full items-start justify-center overflow-auto bg-muted/30 p-4">
@@ -589,6 +701,7 @@ export function FilePane({
                     path={path}
                     text={text}
                     editable={file.editable}
+                    scope={scope}
                     onChange={(next) => onChangeDraft(path, next)}
                     onSave={() => requestSave()}
                     onSelectionChange={setSelection}

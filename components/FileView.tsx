@@ -2,12 +2,15 @@ import { useMemo, useRef } from "react";
 import { FilePane, copyToClipboard, type SaveState } from "./FilePane";
 import { isDirty, renderedText, type FileTab } from "./use-file-tabs";
 import type { OfficeHandle } from "./office/OfficeViewer";
+import type { ScopeRef } from "@/lib/route";
 import type { FileViewMode } from "@/lib/file-kind";
 import { languageForPath, languageLabel, formatBytes } from "@/lib/file-kind";
 import type { LineRange } from "@/lib/mention";
 
 export interface FileViewProps {
   tab: FileTab;
+  /** The workspace the tab belongs to; office viewers that call RPCs need it. */
+  scope: ScopeRef | null;
   autosave: boolean;
   lineWrap: boolean;
   richMarkdown: boolean;
@@ -34,6 +37,7 @@ export interface FileViewProps {
  */
 export function FileView({
   tab,
+  scope,
   autosave,
   lineWrap,
   richMarkdown,
@@ -84,6 +88,7 @@ export function FileView({
       onSave={onSave}
       officeDocument={officeDocument}
       officeHandle={officeHandle}
+      scope={scope}
       onReload={onReload}
       onSetMode={onSetMode}
       onCopyContent={onCopyContent}

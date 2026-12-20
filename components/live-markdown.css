@@ -1,0 +1,618 @@
+/*
+ * Live Markdown preview styling for constructs Vditor's IR renderer draws but
+ * has no dedicated CSS for: `> [!NOTE]` callouts and the YAML front-matter
+ * block. Scoped to the editor root so it never leaks into BB's markdown.
+ *
+ * Callout labels are drawn from the `data-callout` attribute (set by
+ * `decorateCallouts` in LiveMarkdownEditor.tsx) as a pseudo-element, so the
+ * document text stays exactly the `[!TYPE]` marker the author typed.
+ */
+
+.finder-live-markdown blockquote[data-callout] {
+  border-left: 4px solid var(--callout-color, #2563eb);
+  background: color-mix(in srgb, var(--callout-color, #2563eb) 10%, transparent);
+  padding: 8px 12px;
+  border-radius: 0 6px 6px 0;
+  margin: 10px 0;
+}
+
+.finder-live-markdown blockquote[data-callout]::before {
+  content: attr(data-callout);
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--callout-color, #2563eb);
+}
+
+.finder-live-markdown blockquote[data-callout="note"] { --callout-color: #2563eb; }
+.finder-live-markdown blockquote[data-callout="info"] { --callout-color: #2563eb; }
+.finder-live-markdown blockquote[data-callout="tip"] { --callout-color: #059669; }
+.finder-live-markdown blockquote[data-callout="success"] { --callout-color: #059669; }
+.finder-live-markdown blockquote[data-callout="important"] { --callout-color: #7c3aed; }
+.finder-live-markdown blockquote[data-callout="question"] { --callout-color: #7c3aed; }
+.finder-live-markdown blockquote[data-callout="warning"] { --callout-color: #b45309; }
+.finder-live-markdown blockquote[data-callout="caution"] { --callout-color: #b45309; }
+.finder-live-markdown blockquote[data-callout="danger"] { --callout-color: #dc2626; }
+.finder-live-markdown blockquote[data-callout="example"] { --callout-color: #0891b2; }
+.finder-live-markdown blockquote[data-callout="quote"] { --callout-color: #6b7280; }
+
+/* The front-matter block reads as a metadata card rather than a code block. */
+.finder-live-markdown .vditor-ir__node[data-type="yaml-front-matter"] {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 0 6px 6px 0;
+  padding: 4px 10px;
+  margin-bottom: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.finder-live-markdown .vditor-ir__node[data-type="yaml-front-matter"] pre.vditor-ir__marker--pre {
+  background: transparent;
+  margin: 0;
+}
+
+/* Rendered math and diagrams must fit the reading column. */
+.finder-live-markdown .vditor-ir__preview .language-math {
+  display: inline-block;
+}
+
+.finder-live-markdown .vditor-ir__preview .language-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/*
+ * Own the container background so the Vditor theme is not fighting the
+ * code-editor palette that used to be injected as an inline style.
+ * Light -> white, dark -> #2f363d; text is the matching content-theme
+ * foreground (#24292e / #d1d5da) so headings/paragraphs are actually
+ * readable. Vditor chrome itself stays transparent and inherits the box.
+ */
+.finder-live-markdown .vditor,
+.finder-live-markdown .vditor-ir,
+.finder-live-markdown .vditor-reset {
+  background: transparent;
+}
+
+.finder-live-markdown .vditor {
+  /* Borderless: Vditor's default 1px solid #d1d5da / #141414 is too harsh
+   * for a doc surface. Blend with the container instead. */
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.finder-live-markdown .vditor-toolbar {
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+}
+
+.finder-live-markdown .vditor-content,
+.finder-live-markdown .vditor-ir {
+  border: none !important;
+}
+
+/* ── Toolbar — Opsi B: ultra-compact bubble (Notion/Word-mini) ──────────
+ * Vditor renders its toolbar as floats (25px wide, 35px tall, 10px 5px
+ * padding, 1px divider). We override it to a single-row pill bubble:
+ * 32px tall, 28px pill buttons, dot dividers, hover/active pills,
+ * horizontal scroll on narrow panes. Uses Vditor's own CSS variables so
+ * switching theme (isDark) re-colors automatically.
+ */
+
+/* Light — keep Vditor classic vars but tighten; dark is overridden below */
+.finder-live-markdown[data-vditor-theme="light"] {
+  --toolbar-background-color: #ffffff;
+  --toolbar-icon-color: #64748b;
+  --toolbar-icon-hover-color: #0f172a;
+  --toolbar-height: 32px;
+  --toolbar-divider-margin-top: 6px;
+}
+
+.finder-live-markdown[data-vditor-theme="dark"] {
+  --toolbar-background-color: #252a30;
+  --toolbar-icon-color: #94a3b8;
+  --toolbar-icon-hover-color: #f1f5f9;
+  --toolbar-height: 32px;
+  --toolbar-divider-margin-top: 6px;
+}
+
+.finder-live-markdown .vditor-toolbar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px !important;
+  height: auto !important;
+  min-height: var(--toolbar-height) !important;
+  overflow: visible !important;
+  border: none !important;
+  background: var(--toolbar-background-color) !important;
+  box-shadow: none !important;
+  position: relative;
+  z-index: 2;
+  /* Auto-hide by default: slide up + fade out. Hover/select/pinned brings it back. */
+  max-height: 80px;
+  opacity: 1;
+  transform: none;
+  transition:
+    max-height 180ms ease,
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+
+/* Auto-hide state: collapsed */
+.finder-live-markdown[data-toolbar-pinned="false"] .vditor-toolbar {
+  max-height: 0 !important;
+  min-height: 0 !important;
+  opacity: 0;
+  overflow: hidden !important;
+  transform: translateY(-6px);
+  pointer-events: none;
+  border: none !important;
+  box-shadow: none !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+/* Reveal: hover, focus-within, or selection active */
+.finder-live-markdown[data-toolbar-pinned="false"]:hover .vditor-toolbar,
+.finder-live-markdown[data-toolbar-pinned="false"]:focus-within .vditor-toolbar,
+.finder-live-markdown[data-toolbar-pinned="false"].is-selecting .vditor-toolbar {
+  max-height: 80px !important;
+  min-height: var(--toolbar-height) !important;
+  opacity: 1;
+  overflow: visible !important;
+  transform: none;
+  pointer-events: auto;
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.finder-live-markdown[data-toolbar-pinned="true"] .vditor-toolbar {
+  max-height: 80px !important;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+/* Vditor sets --toolbar-height on .vditor itself (35px). Our .finder-live-markdown
+ * override lives higher in the tree, so without this the 35px wins via inheritance
+ * and the bar stays tall. Pin it on the toolbar element itself. */
+.finder-live-markdown[data-vditor-theme="light"] .vditor-toolbar,
+.finder-live-markdown[data-vditor-theme="dark"] .vditor-toolbar {
+  --toolbar-height: 32px;
+  --toolbar-divider-margin-top: 6px;
+}
+
+.finder-live-markdown .vditor-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* dark chrome variable also needs border + panel shadow */
+.finder-live-markdown[data-vditor-theme="dark"] .vditor--dark {
+  --border-color: #334155;
+  --panel-background-color: #1e293b;
+}
+
+/* Isolate horizontal scroll: outer wrapper must not scroll with the toolbar.
+ * The previous `overflow:auto` on the outer container made a wide table or
+ * an overflowing toolbar scroll the whole editor (toolbar + content) as one.
+ * Keep only vertical scroll on the outer; tables scroll inside their own box. */
+.finder-live-markdown {
+  position: relative;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Floating pin toggle — always visible, even when toolbar is hidden */
+.finder-toolbar-pin {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--toolbar-background-color, #fff);
+  color: var(--toolbar-icon-color, #64748b);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0.55;
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
+}
+
+.finder-live-markdown:hover .finder-toolbar-pin,
+.finder-toolbar-pin:focus-visible {
+  opacity: 1;
+}
+
+.finder-toolbar-pin:hover {
+  background: color-mix(in srgb, var(--toolbar-icon-hover-color, #0f172a) 8%, var(--toolbar-background-color, #fff));
+  color: var(--toolbar-icon-hover-color, #0f172a);
+}
+
+.finder-toolbar-pin:active {
+  transform: scale(0.92);
+}
+
+.finder-toolbar-pin[data-pinned="true"] {
+  opacity: 1;
+  background: #1e40af;
+  color: #fff;
+  border-color: #1e40af;
+}
+
+.finder-live-markdown[data-vditor-theme="dark"] .finder-toolbar-pin[data-pinned="true"] {
+  background: #3b82f6;
+  border-color: #3b82f6;
+}
+
+.finder-live-markdown .vditor {
+  min-width: 0;
+}
+
+.finder-live-markdown .vditor-content,
+.finder-live-markdown .vditor-ir {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: visible;
+}
+
+/* Dropdown / hint panels must float above content, not be clipped by any
+ * ancestor overflow. Toolbar itself is visible; the actual clip was the
+ * outer `overflow:auto` which is now hidden on x. Ensure panels paint on
+ * top of the content area. Also fix the auto-hide toolbar: the previous
+ * `max-height:0 + overflow:hidden` clipped the dropdown even when revealed.
+ * When toolbar is collapsed we keep panels hidden by the same parent overflow,
+ * but when it animates open we need visible immediately. */
+.finder-live-markdown[data-toolbar-pinned="false"]:hover .vditor-toolbar,
+.finder-live-markdown[data-toolbar-pinned="false"]:focus-within .vditor-toolbar,
+.finder-live-markdown[data-toolbar-pinned="false"].is-selecting .vditor-toolbar,
+.finder-live-markdown[data-toolbar-pinned="true"] .vditor-toolbar {
+  overflow: visible !important;
+}
+
+.finder-live-markdown .vditor-toolbar .vditor-panel,
+.finder-live-markdown .vditor-toolbar .vditor-hint {
+  z-index: 30 !important;
+  max-width: min(320px, calc(100vw - 16px));
+}
+
+/* "More" (Preview/Outline) panel — Vditor appends it as a child of the toolbar
+ * and positions it with `top: ~32px` (right below the bar). Two things clip it:
+ * 1) toolbar `overflow:hidden` during auto-hide close animation
+ * 2) the vditor-panel itself has `top` that can put its top edge under the toolbar's
+ * bottom border / FilePane header bar. On narrow panes the panel's arrow tip is cut.
+ * Fix: force panel below toolbar and inset from the right edge. */
+.finder-live-markdown .vditor-toolbar .vditor-panel,
+.finder-live-markdown .vditor-toolbar .vditor-hint.vditor-panel {
+  top: calc(100% + 6px) !important;
+  bottom: auto !important;
+  max-height: min(60vh, 320px);
+  overflow-y: auto;
+}
+
+.finder-live-markdown .vditor-toolbar .vditor-panel.vditor-hint {
+  right: 4px !important;
+  left: auto !important;
+  max-width: min(260px, calc(100vw - 24px)) !important;
+}
+
+/* Keep the little arrow tip visible */
+.finder-live-markdown .vditor-toolbar .vditor-panel--arrow::before {
+  top: -7px !important;
+}
+
+/* Panels that Vditor right-aligns near the edge (vditor-panel--left) were
+ * getting cut on the right when the toolbar wrapped. Keep them inside the
+ * viewport. */
+.finder-live-markdown .vditor-toolbar .vditor-panel--left {
+  right: 0 !important;
+  left: auto !important;
+}
+
+.finder-live-markdown .vditor-toolbar__item {
+  float: none !important;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.finder-live-markdown .vditor-toolbar__item .vditor-tooltipped {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px !important;
+  color: var(--toolbar-icon-color) !important;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
+}
+
+.finder-live-markdown .vditor-toolbar__item .vditor-tooltipped:hover {
+  background: color-mix(in srgb, var(--toolbar-icon-hover-color) 10%, var(--toolbar-background-color)) !important;
+  color: var(--toolbar-icon-hover-color) !important;
+}
+
+.finder-live-markdown .vditor-toolbar__item .vditor-tooltipped:active {
+  transform: scale(0.94);
+}
+
+/* active / current (headings dropdown open, bold on, etc.) — docx blue pill */
+.finder-live-markdown .vditor-toolbar__item .vditor-menu--current,
+.finder-live-markdown .vditor-toolbar__item .vditor-tooltipped.vditor-menu--current {
+  background: #1e40af !important;
+  color: #ffffff !important;
+}
+
+.finder-live-markdown[data-vditor-theme="dark"]
+  .vditor-toolbar__item
+  .vditor-menu--current {
+  background: #3b82f6 !important;
+}
+
+.finder-live-markdown .vditor-toolbar__item .vditor-tooltipped:disabled,
+.finder-live-markdown .vditor-toolbar__item .vditor-menu--disabled {
+  opacity: 0.32 !important;
+}
+
+.finder-live-markdown .vditor-toolbar__item svg {
+  width: 15px !important;
+  height: 15px !important;
+}
+
+/* divider: thin dot instead of full-height 1px bar */
+.finder-live-markdown .vditor-toolbar__divider {
+  float: none !important;
+  width: 4px !important;
+  height: 4px !important;
+  min-height: 4px !important;
+  border: none !important;
+  border-radius: 999px;
+  background: var(--second-color) !important;
+  opacity: 0.9;
+  margin: 0 6px !important;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+/* headings <select> that Vditor injects for the "headings" button — make it a pill */
+.finder-live-markdown .vditor-toolbar__item select,
+.finder-live-markdown .vditor-toolbar select {
+  height: 26px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--border-color) !important;
+  background: var(--toolbar-background-color) !important;
+  color: var(--toolbar-icon-color) !important;
+  font-size: 11px !important;
+  padding: 0 8px !important;
+}
+
+/* upload <input> overlay must still cover the 28px pill */
+.finder-live-markdown .vditor-toolbar__item input {
+  width: 28px !important;
+  height: 28px !important;
+}
+
+/* Workspace images: keep them constrained to the reading column, preserve
+ * aspect ratio, and show a subtle placeholder while the dataUrl is fetched. */
+.finder-live-markdown .vditor-reset img:not(.emoji) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.finder-live-markdown .vditor-reset img[data-finder-img="pending"] {
+  opacity: 0.55;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  min-height: 24px;
+}
+
+.finder-live-markdown .vditor-reset img[data-finder-img="missing"] {
+  outline: 1px dashed color-mix(in srgb, currentColor 30%, transparent);
+  outline-offset: 2px;
+}
+
+/* Safety net: if the content theme link has not resolved yet, the reset
+ * would otherwise inherit the container color incorrectly on first paint. */
+.finder-live-markdown[data-vditor-theme="light"] .vditor-reset {
+  color: #24292e;
+}
+
+.finder-live-markdown[data-vditor-theme="dark"] .vditor-reset {
+  color: #d1d5da;
+}
+
+/* ── Modern "docx" tables ──────────────────────────────────────────────
+ * Replace Vditor's flat gray grid (display:block, nowrap, faint zebra)
+ * with a Word-like table: rounded outer frame, solid header, generous
+ * padding, wrapping cells, subtle row banding + hover, and a soft shadow.
+ * Scoped to the live editor so the source CodeMirror and BB's host
+ * Markdown renderer are untouched. Both themes get their own palette.
+ */
+.finder-live-markdown .vditor-reset table {
+  /* Override Vditor: was display:block + overflow:auto + keep-all */
+  display: table !important;
+  width: 100% !important;
+  max-width: 100%;
+  table-layout: auto;
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+  overflow: hidden;
+  margin: 18px 0 20px !important;
+  border: 1px solid var(--table-border) !important;
+  border-radius: 10px;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 4px 12px rgba(0, 0, 0, 0.05);
+  font-size: 0.92em;
+  line-height: 1.55;
+}
+
+/* Theme tokens */
+.finder-live-markdown[data-vditor-theme="light"] {
+  --table-border: #e2e8f0;
+  --table-header-bg: #1e40af;
+  --table-header-fg: #ffffff;
+  --table-header-border: #1e3a8a;
+  --table-row-bg: #ffffff;
+  --table-row-alt: #f8fafc;
+  --table-row-hover: #f1f5f9;
+  --table-cell-border: #e2e8f0;
+  --table-muted: #64748b;
+}
+
+.finder-live-markdown[data-vditor-theme="dark"] {
+  --table-border: #334155;
+  --table-header-bg: #1e293b;
+  --table-header-fg: #e2e8f0;
+  --table-header-border: #0f172a;
+  --table-row-bg: #24292e;
+  --table-row-alt: #2f363d;
+  --table-row-hover: #374151;
+  --table-cell-border: #334155;
+  --table-muted: #94a3b8;
+}
+
+/* Header row — solid, colored, white (light) / pale (dark) text */
+.finder-live-markdown .vditor-reset table thead tr,
+.finder-live-markdown .vditor-reset table tr:first-child:has(th) {
+  background: var(--table-header-bg) !important;
+}
+
+.finder-live-markdown .vditor-reset table th {
+  background: var(--table-header-bg) !important;
+  color: var(--table-header-fg) !important;
+  font-weight: 650 !important;
+  font-size: 0.88em;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-align: left !important;
+  padding: 11px 14px !important;
+  border: none !important;
+  border-bottom: 1px solid var(--table-header-border) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.14) !important;
+  white-space: normal !important;
+  word-break: break-word;
+  vertical-align: middle;
+}
+
+.finder-live-markdown .vditor-reset table th:last-child {
+  border-right: none !important;
+}
+
+/* Rounded header corners */
+.finder-live-markdown .vditor-reset table thead tr:first-child th:first-child,
+.finder-live-markdown .vditor-reset table tr:first-child th:first-child {
+  border-top-left-radius: 10px;
+}
+
+.finder-live-markdown .vditor-reset table thead tr:first-child th:last-child,
+.finder-live-markdown .vditor-reset table tr:first-child th:last-child {
+  border-top-right-radius: 10px;
+}
+
+/* Body cells */
+.finder-live-markdown .vditor-reset table td {
+  padding: 10px 14px !important;
+  border: none !important;
+  border-bottom: 1px solid var(--table-cell-border) !important;
+  border-right: 1px solid var(--table-cell-border) !important;
+  background: transparent !important;
+  white-space: normal !important;
+  word-break: break-word;
+  vertical-align: top;
+  text-align: left;
+}
+
+.finder-live-markdown .vditor-reset table td:last-child {
+  border-right: none !important;
+}
+
+/* Remove Vditor's fake min-height spacer */
+.finder-live-markdown .vditor-reset table td:first-child::after,
+.finder-live-markdown .vditor-reset table th:first-child::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Zebra — override Vditor's tr:nth-child(2n) which painted even rows white */
+.finder-live-markdown .vditor-reset table tr {
+  background: var(--table-row-bg) !important;
+  border: none !important;
+  transition: background 120ms ease;
+}
+
+.finder-live-markdown .vditor-reset table tbody tr:nth-child(even),
+.finder-live-markdown .vditor-reset table tr:nth-child(even):not(:first-child) {
+  background: var(--table-row-alt) !important;
+}
+
+.finder-live-markdown .vditor-reset table tbody tr:hover,
+.finder-live-markdown .vditor-reset table tr:hover {
+  background: var(--table-row-hover) !important;
+}
+
+/* Header hover stays header */
+.finder-live-markdown .vditor-reset table thead tr:hover,
+.finder-live-markdown .vditor-reset table tr:first-child:has(th):hover {
+  background: var(--table-header-bg) !important;
+}
+
+/* Bottom row — remove border + round bottom corners */
+.finder-live-markdown .vditor-reset table tr:last-child td {
+  border-bottom: none !important;
+}
+
+.finder-live-markdown .vditor-reset table tr:last-child td:first-child {
+  border-bottom-left-radius: 10px;
+}
+
+.finder-live-markdown .vditor-reset table tr:last-child td:last-child {
+  border-bottom-right-radius: 10px;
+}
+
+/* Single-row tables (only header, no body) — round all bottom as well */
+.finder-live-markdown .vditor-reset table tr:only-child th:first-child {
+  border-bottom-left-radius: 10px;
+}
+
+.finder-live-markdown .vditor-reset table tr:only-child th:last-child {
+  border-bottom-right-radius: 10px;
+}
+
+/* Inline code / muted text inside cells stays readable */
+.finder-live-markdown .vditor-reset table td code:not(.hljs) {
+  font-size: 0.86em;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.finder-live-markdown .vditor-reset table td a {
+  font-weight: 500;
+}
+
+/* Empty tables / no thead fallback — first row still looks like header */
+.finder-live-markdown .vditor-reset table:not(:has(thead)):not(:has(th)) tr:first-child td {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--table-row-alt) 85%, var(--table-header-bg) 15%) !important;
+}

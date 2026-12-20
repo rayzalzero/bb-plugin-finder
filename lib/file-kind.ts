@@ -77,16 +77,48 @@ const HTML_EXTENSIONS = new Set(["html", "htm"]);
 
 /**
  * Office kinds this plugin renders in place of the text editor, modelled on
- * VS Code's Office Viewer: spreadsheets and Word documents are editable in
- * their own surface, slides and PDFs/eBooks are read-only renders.
+ * VS Code's Office Viewer: spreadsheets, Word documents, mind maps and Parquet
+ * tables are editable in their own surface; slides, PDFs/eBooks, PSDs, fonts,
+ * icon sets, image codecs, SVG previews and archives are renders over the
+ * bytes (SVG keeps a source editor inside its viewer).
+ *
+ * One list drives the server's read enum (`readResultSchema`), the viewer
+ * dispatch map (`OfficeViewer.tsx`) and `openableExtensions()`, so a new kind
+ * added here is claimed, read and dispatched from one place.
  */
-export type OfficeKind = "sheet" | "word" | "slide" | "pdf" | "ebook";
+export const OFFICE_KINDS = [
+  "sheet",
+  "word",
+  "slide",
+  "pdf",
+  "ebook",
+  "parquet",
+  "psd",
+  "xmind",
+  "font",
+  "icns",
+  "heic",
+  "tiff",
+  "svg",
+  "archive",
+] as const;
 
-const SHEET_EXTENSIONS = new Set(["xlsx", "xlsm", "xls", "csv", "ods"]);
+export type OfficeKind = (typeof OFFICE_KINDS)[number];
+
+const SHEET_EXTENSIONS = new Set(["xlsx", "xlsm", "xls", "csv", "ods", "tsv"]);
 const WORD_EXTENSIONS = new Set(["docx", "dotx"]);
 const SLIDE_EXTENSIONS = new Set(["pptx", "pptm"]);
 const PDF_EXTENSIONS = new Set(["pdf"]);
 const EBOOK_EXTENSIONS = new Set(["epub"]);
+const PARQUET_EXTENSIONS = new Set(["parquet"]);
+const PSD_EXTENSIONS = new Set(["psd", "psb"]);
+const XMIND_EXTENSIONS = new Set(["xmind"]);
+const FONT_EXTENSIONS = new Set(["ttf", "otf", "woff", "woff2"]);
+const ICNS_EXTENSIONS = new Set(["icns"]);
+const HEIC_EXTENSIONS = new Set(["heic", "heif"]);
+const TIFF_EXTENSIONS = new Set(["tif", "tiff"]);
+const SVG_EXTENSIONS = new Set(["svg"]);
+const ARCHIVE_EXTENSIONS = new Set(["zip", "jar", "vsix", "tar"]);
 
 /**
  * The office kind a path belongs to, or null when it is not an office file.
@@ -100,6 +132,15 @@ export function officeKindFor(path: string): OfficeKind | null {
   if (SLIDE_EXTENSIONS.has(extension)) return "slide";
   if (PDF_EXTENSIONS.has(extension)) return "pdf";
   if (EBOOK_EXTENSIONS.has(extension)) return "ebook";
+  if (PARQUET_EXTENSIONS.has(extension)) return "parquet";
+  if (PSD_EXTENSIONS.has(extension)) return "psd";
+  if (XMIND_EXTENSIONS.has(extension)) return "xmind";
+  if (FONT_EXTENSIONS.has(extension)) return "font";
+  if (ICNS_EXTENSIONS.has(extension)) return "icns";
+  if (HEIC_EXTENSIONS.has(extension)) return "heic";
+  if (TIFF_EXTENSIONS.has(extension)) return "tiff";
+  if (SVG_EXTENSIONS.has(extension)) return "svg";
+  if (ARCHIVE_EXTENSIONS.has(extension)) return "archive";
   return null;
 }
 
@@ -120,6 +161,24 @@ export function officeLabel(kind: OfficeKind): string {
       return "PDF";
     case "ebook":
       return "eBook";
+    case "parquet":
+      return "Parquet table";
+    case "psd":
+      return "Photoshop document";
+    case "xmind":
+      return "Mind map";
+    case "font":
+      return "Font";
+    case "icns":
+      return "ICNS icon set";
+    case "heic":
+      return "HEIC image";
+    case "tiff":
+      return "TIFF image";
+    case "svg":
+      return "SVG image";
+    case "archive":
+      return "Archive";
   }
 }
 
@@ -131,6 +190,15 @@ export function officeExtensions(): string[] {
     ...SLIDE_EXTENSIONS,
     ...PDF_EXTENSIONS,
     ...EBOOK_EXTENSIONS,
+    ...PARQUET_EXTENSIONS,
+    ...PSD_EXTENSIONS,
+    ...XMIND_EXTENSIONS,
+    ...FONT_EXTENSIONS,
+    ...ICNS_EXTENSIONS,
+    ...HEIC_EXTENSIONS,
+    ...TIFF_EXTENSIONS,
+    ...SVG_EXTENSIONS,
+    ...ARCHIVE_EXTENSIONS,
   ];
 }
 

@@ -291,6 +291,7 @@ function WorkspaceFileTab({ path, scope, lineRange }: WorkspaceFileTabProps) {
       onSave={(_path, options) => write(options?.content ?? draft ?? "", options)}
       officeDocument={officeDocument}
       officeHandle={officeHandle}
+      scope={scope}
       onReload={read}
       onSetMode={(_path, next) => setMode(next)}
       onCopyContent={(_path, contents) => copyToClipboard(contents, "Contents")}

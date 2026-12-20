@@ -1,5 +1,6 @@
-import { lazy } from "react";
+import { createContext, lazy } from "react";
 import type { OfficeKind } from "@/lib/file-kind";
+import type { ScopeRef } from "@/lib/route";
 
 /**
  * What an editable office viewer registers on the pane's handle: serialize the
@@ -25,6 +26,13 @@ export interface OfficeViewerProps {
   onRequestSave(): void;
 }
 
+/**
+ * The workspace scope the pane is showing, for a viewer that has to call an
+ * RPC of its own (archive extraction). It travels by context so every other
+ * viewer keeps the narrow `OfficeViewerProps` contract.
+ */
+export const OfficeScopeContext = createContext<ScopeRef | null>(null);
+
 // One chunk per viewer: the renderer only loads for the file that needs it.
 const viewers: Record<OfficeKind, React.ComponentType<OfficeViewerProps>> = {
   sheet: lazy(() => import("./SheetViewer")),
@@ -32,6 +40,15 @@ const viewers: Record<OfficeKind, React.ComponentType<OfficeViewerProps>> = {
   slide: lazy(() => import("./SlideViewer")),
   pdf: lazy(() => import("./PdfViewer")),
   ebook: lazy(() => import("./EpubViewer")),
+  parquet: lazy(() => import("./ParquetViewer")),
+  psd: lazy(() => import("./PsdViewer")),
+  xmind: lazy(() => import("./XmindViewer")),
+  font: lazy(() => import("./FontViewer")),
+  icns: lazy(() => import("./IcnsViewer")),
+  heic: lazy(() => import("./HeicViewer")),
+  tiff: lazy(() => import("./TiffViewer")),
+  svg: lazy(() => import("./SvgViewer")),
+  archive: lazy(() => import("./ArchiveViewer")),
 };
 
 export default function OfficeViewer(props: OfficeViewerProps) {

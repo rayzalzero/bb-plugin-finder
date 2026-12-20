@@ -48,12 +48,32 @@ without leaving BB.
   so a generated report or a demo runs its own scripts, forms, and dialogs while
   staying out of the editor, the workspace, and BB.
 - **Office documents open in their own viewer**, modelled on VS Code's Office
-  Viewer: spreadsheets (`.xlsx`, `.xlsm`, `.xls`, `.csv`, `.ods`) open as an
-  editable grid — cell editing, formulas, sheet tabs, undo — and Word documents
-  (`.docx`, `.dotx`) open as a WYSIWYG editor, both saving back through the same
-  conflict-guarded write as text. PowerPoint (`.pptx`, `.pptm`), PDF, and eBook
-  (`.epub`) render slide-by-slide, page-by-page, and paginated. Every viewer is
-  a lazy chunk, so nothing weighs on files that do not need it.
+  Viewer. Spreadsheets (`.xlsx`, `.xlsm`, `.xls`, `.csv`, `.ods`, `.tsv`) open
+  as an editable grid — cell editing, formulas, sheet tabs, undo — that keeps
+  cell styles, merged cells, freeze panes, auto-filter, sort state, data
+  validation, protection, images, hyperlinks, and macros (`.xlsm`) on save, and
+  offers find/replace plus "Save a copy" to xlsx, xlsm, xls, ods, csv, or tsv.
+  CSV decoding detects UTF-8, UTF-16, GBK, and Shift-JIS, with a selector to
+  re-read the bytes in another encoding. Word documents (`.docx`, `.dotx`) open
+  as a WYSIWYG editor, both saving back through the same conflict-guarded write
+  as text. PowerPoint (`.pptx`, `.pptm`), PDF, and eBook (`.epub`) render
+  slide-by-slide, page-by-page, and paginated.
+- **More file kinds, each in its own viewer**: Parquet tables (paged, editable
+  cells written back with hyparquet-writer), Photoshop documents (composite and
+  layer tree), XMind mind maps (editable on mind-elixir and written back to the
+  `.xmind` container), TTF/OTF/WOFF fonts (specimen, metrics, searchable glyph
+  browser), macOS `.icns` icon sets, HEIC/HEIF and TIFF images, SVG with
+  zoom/pan plus a source tab, and archives (`.zip`, `.jar`, `.vsix`, `.tar`)
+  with a listing, entry preview, and **Extract** that writes selected entries
+  into the workspace beside the archive. Every viewer is a lazy chunk, so
+  nothing weighs on files that do not need it.
+- **Markdown, beyond the basics**: front matter renders as a metadata card,
+  GitHub-style callouts (`> [!NOTE]`, `[!TIP]`, `[!WARNING]`, …) read as coloured
+  blocks, math renders with KaTeX, `mermaid` fences draw their diagram, and a
+  pasted or dropped image is uploaded beside the document and linked into it.
+  **Export** writes the current draft as a standalone HTML file (with rendered
+  diagrams and math) or a Word `.docx`. A **Read aloud** button speaks the
+  document through the browser's speech engine.
 - Copy the file's contents or its path in one click.
 - **Add a file, or just the selected lines, to the prompt**: it becomes an `@`
   mention whose contents are resolved when the message is sent, so the agent

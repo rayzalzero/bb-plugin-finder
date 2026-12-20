@@ -8,7 +8,7 @@ import { utf8Head } from "./lib/text.js";
 import { ancestorsOf, dirnameOf, normalizeRelative } from "./lib/relpath.js";
 import { formatLineRange, mentionId, parseMentionId, sliceLineRange } from "./lib/mention.js";
 import type { FlatEntry } from "./lib/tree.js";
-import { extensionOf, formatBytes, officeKindFor } from "./lib/file-kind.js";
+import { extensionOf, formatBytes, officeKindFor, OFFICE_KINDS } from "./lib/file-kind.js";
 import {
   compileSearch,
   findLineMatches,
@@ -89,6 +89,7 @@ const SEARCH_SKIPPED_EXTENSIONS = new Set([
   // container: the viewers parse them, a line scan cannot.
   "docx", "xlsx", "pptx", "odt", "ods", "odp",
   "xls", "xlsm", "dotx", "pptm", "epub",
+  "parquet", "psd", "psb", "xmind", "icns", "heic", "heif", "tar", "vsix",
 ]);
 
 /**
@@ -100,6 +101,8 @@ const SEARCH_SKIPPED_EXTENSIONS = new Set([
 function vditorAssetContentType(relative: string): string | undefined {
   if (relative.endsWith(".js")) return "text/javascript; charset=utf-8";
   if (relative.endsWith(".css")) return "text/css; charset=utf-8";
+  if (relative.endsWith(".png")) return "image/png";
+  if (relative.endsWith(".gif")) return "image/gif";
   if (relative.endsWith(".woff2")) return "font/woff2";
   if (relative.endsWith(".woff")) return "font/woff";
   if (relative.endsWith(".ttf")) return "font/ttf";
@@ -137,6 +140,22 @@ const VDITOR_ASSET_ROUTES: Readonly<Record<string, string>> = {
   "/vditor/dist/js/katex/mhchem.min.js": "vendor/vditor-katex/mhchem.min.js",
   "/vditor/dist/js/katex/katex.min.css": "vendor/vditor-katex/katex.min.css",
 };
+
+for (const emojiFile of [
+  "b3log.png", "chainbook.png", "doge.png", "hacpai.png", "huaji.gif",
+  "latke.png", "liandi.png", "lute.png", "octocat.png", "pipe.png",
+  "siyuan.png", "solo.png", "sym.png", "trollface.png", "vditor.png",
+  "wide.png", "wulian.png",
+]) {
+  // Vditor's `hint.emojiPath` defaults to `{cdn}/dist/images/emoji`, and the
+  // emoji toolbar panel / `:name:` autocomplete render `<img src>` from it.
+  for (const route of [
+    `/vditor/images/emoji/${emojiFile}`,
+    `/vditor/dist/images/emoji/${emojiFile}`,
+  ]) {
+    (VDITOR_ASSET_ROUTES as Record<string, string>)[route] = `vendor/vditor-emoji/${emojiFile}`;
+  }
+}
 
 for (const fontFile of [
   "KaTeX_AMS-Regular.woff2", "KaTeX_AMS-Regular.woff", "KaTeX_AMS-Regular.ttf",
@@ -237,7 +256,7 @@ const readResultSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("office"),
-    office: z.enum(["sheet", "word", "slide", "pdf", "ebook"]),
+    office: z.enum(OFFICE_KINDS),
     /**
      * The file as the viewer parses it: base64 for every binary container,
      * UTF-8 text for the one office extension the host hands back as text
@@ -464,6 +483,27 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({ written: z.array(z.string()) }),
+  },
+  /**
+   * Extract selected archive entries into the workspace. Every target path is
+   * archive-relative and normalized through `resolveWithinRoot`, so a `..`
+   * segment in a crafted zip cannot write outside the workspace root.
+   */
+  extractArchive: {
+    input: z
+      .object({
+        scope: scopeSchema,
+        /** Directory the archive sits in; entries extract beneath it. */
+        directory: z.string(),
+        files: z.array(
+          z.object({
+            relativePath: z.string().min(1),
+            contentBase64: z.string(),
+          }),
+        ),
+      })
+      .strict(),
+    output: z.object({ written: z.array(z.string()), skipped: z.array(z.string()) }),
   },
   gitChanges: {
     input: z
@@ -1530,6 +1570,52 @@ export default function plugin(bb: BbPluginApi) {
       }
       publishChanged(scope, resolved, directory, "structure");
       return { written };
+    },
+
+    async extractArchive({ scope, directory, files }) {
+      const resolved = await requireScope(scope);
+      const written: string[] = [];
+      const skipped: string[] = [];
+      for (const file of files) {
+        const segments = file.relativePath.replace(/^\/+/, "").split("/");
+        if (
+          file.relativePath.startsWith("/") ||
+          file.relativePath.includes("\\") ||
+          segments.length === 0 ||
+          segments.some((segment) => segment === "" || segment === "." || segment === "..")
+        ) {
+          skipped.push(file.relativePath);
+          continue;
+        }
+        const target = normalizeRelative(
+          directory === "" ? file.relativePath : `${directory}/${file.relativePath}`,
+        );
+        let absolutePath: string;
+        try {
+          absolutePath = resolveWithinRoot(resolved.root, target);
+        } catch {
+          skipped.push(file.relativePath);
+          continue;
+        }
+        const result = await bb.sdk.files.write({
+          hostId: resolved.hostId,
+          path: absolutePath,
+          rootPath: resolved.root,
+          content: file.contentBase64,
+          contentEncoding: "base64",
+          createParents: true,
+        });
+        if (result.outcome === "written") written.push(target);
+        else skipped.push(file.relativePath);
+      }
+      if (written.length > 0) {
+        markStructureChanged(resolved, {
+          op: "add",
+          entries: written.map((filePath) => ({ path: filePath, kind: "file" as const })),
+        });
+        publishChanged(scope, resolved, directory, "structure");
+      }
+      return { written, skipped };
     },
 
     async gitChanges({ scope, force }) {

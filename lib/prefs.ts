@@ -21,6 +21,9 @@ export const MARKDOWN_RICH_KEY = "finder:markdown-rich";
 /** On by default: rendering the formatting is the point of a markdown editor. */
 export const MARKDOWN_RICH_DEFAULT = true;
 
+/** Whether the live markdown toolbar is pinned visible or auto-hides. */
+export const LIVE_TOOLBAR_PIN_KEY = "finder:live-toolbar-pinned";
+
 /** How long typing settles before an auto-save writes. */
 export const AUTOSAVE_DELAY_MS = 1200;
 
