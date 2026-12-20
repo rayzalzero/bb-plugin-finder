@@ -217,8 +217,26 @@ The short version:
 
 1. Bump `version` in `package.json` (minor for a feature, patch for a fix).
 2. `npm run typecheck && npm run build`.
-3. Commit, then `git tag -a vX.Y.Z -m "Release vX.Y.Z"`, then push the branch
-   and the tag. Never move or reuse a tag.
+3. Commit, then create the annotated tag **with a full changelog in the tag body**
+   so `git tag -n99 vX.Y.Z` and the GitHub tag page show what changed; do not leave
+   it as `Release vX.Y.Z` alone. Use a file so the body is not truncated:
+   ```sh
+   cat > /tmp/tag-vX.Y.Z.txt <<'MSG'
+   Release vX.Y.Z — one-line summary
+
+   ## Highlights
+   - Spreadsheet: …
+   - N new viewers: …
+   - Markdown: …
+   - Infra: …
+
+   ## Install / update
+   bb plugin install git:https://github.com/rayzalzero/bb-plugin-finder.git@semver:^X.Y.Z --yes
+   MSG
+   git tag -a vX.Y.Z -F /tmp/tag-vX.Y.Z.txt <commit>
+   git show vX.Y.Z --no-patch  # verify body, not just the subject
+   ```
+   then push the branch and the tag. Never move or reuse a tag.
 4. Only when the entry's own fields change — a new range, a new screenshot, new
    copy, a new icon — open a pull request against the marketplace repository.
    Its `gate:v1` job fails on any changed field until a maintainer adds the
