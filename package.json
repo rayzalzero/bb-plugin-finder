@@ -1,12 +1,15 @@
 {
   "name": "bb-plugin-finder",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "description": "A VS Code-style file browser and editor for the workspace behind a project, environment, or thread.",
   "engines": {
     "bb": ">=0.44",
     "bbPluginSdk": ">=0.5.29"
+  },
+  "bbMarketplace": {
+    "category": "file-viewers-and-editors"
   },
   "bb": {
     "name": "Finder",
