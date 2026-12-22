@@ -156,6 +156,53 @@ const HINT_EMOJI: Readonly<Record<string, string>> = {
   tada: "🎉️",
 };
 
+function hydrateMermaid(root: HTMLElement, assetBase: string, isDark: boolean): void {
+  // Vditor renders `\`\`\`mermaid` blocks as `.language-mermaid` inside
+  // `.vditor-ir__preview`. The same `.language-mermaid` also exists as the
+  // editable source (`<pre><code>` inside the node). Rendering the source
+  // itself produces the duplicated diagram seen when the block is expanded
+  // (screenshot: ```mermaid + two stacked SVGs). Only the preview copy
+  // should be rendered — pass the preview container, not the whole IR root.
+  const previews = root.querySelectorAll<HTMLElement>(".vditor-ir__preview");
+  if (previews.length === 0) return;
+  const pending = Array.from(previews).filter(
+    (preview) => preview.querySelector(".language-mermaid:not([data-processed='true'])") !== null,
+  );
+  if (pending.length === 0) return;
+  void loadVditor().then((Vditor) => {
+    for (const preview of pending) {
+      // Re-check after the async import — another mutation may have rendered it.
+      if (preview.querySelector(".language-mermaid:not([data-processed='true'])") === null) continue;
+      if (!preview.isConnected) continue;
+      Vditor.mermaidRender?.(preview, assetBase, isDark ? "dark" : "classic");
+    }
+  });
+}
+
+/**
+ * IR toggle: diagram when idle, code when editing.
+ * Vditor marks the active code block with `.vditor-ir__node--expand`.
+ * Its diagram lives in the immediate sibling `.vditor-ir__preview`.
+ * Without hiding it, expanded state shows BOTH source (```mermaid) + SVG
+ * stacked vertically — the duplication in the 1.4 screenshot.
+ * CSS handles most cases (`live-markdown.css`), but Lute can recreate nodes
+ * on `input` before CSS applies, so mirror it in JS for instant toggle.
+ */
+function syncMermaidVisibility(root: HTMLElement): void {
+  for (const node of Array.from(root.querySelectorAll<HTMLElement>(".vditor-ir__node[data-type='code-block']"))) {
+    const isExpanded = node.classList.contains("vditor-ir__node--expand");
+    // Preview is the next sibling element after the code-block node.
+    let sibling: HTMLElement | null = node.nextElementSibling as HTMLElement | null;
+    // Skip <wbr> text wrappers Vditor inserts.
+    while (sibling !== null && sibling.tagName === "WBR") {
+      sibling = sibling.nextElementSibling as HTMLElement | null;
+    }
+    if (sibling !== null && sibling.classList.contains("vditor-ir__preview")) {
+      sibling.style.display = isExpanded ? "none" : "";
+    }
+  }
+}
+
 async function hydrateWorkspaceImages(
   root: HTMLElement,
   scope: ScopeRef | null,
@@ -445,21 +492,15 @@ export default function LiveMarkdownEditor({
             // Hydrate any `![alt](relative/path.png)` images that Vditor just
             // rendered as `<img src="relative/path.png">` (which would 404).
             void hydrateWorkspaceImages(root, scopeRef.current, path, rpcRef.current);
-            // Vditor renders IR code-block previews asynchronously once the
-            // Mermaid script has loaded. If that first pass raced the loader,
-            // retry once so a diagram does not stay as source until the next
-            // edit. The selector skips blocks Vditor already marked processed.
+            // Render Mermaid diagrams. Vditor loads its mermaid script lazily;
+            // the first pass may race the loader, so retry once after it arrives.
+            hydrateMermaid(root, assetBase, isDark);
+            syncMermaidVisibility(root);
             window.setTimeout(() => {
               if (cancelled) return;
-              for (const preview of Array.from(
-                root.querySelectorAll<HTMLElement>(".vditor-ir__preview"),
-              )) {
-                if (preview.querySelector(".language-mermaid:not([data-processed='true'])") === null) {
-                  continue;
-                }
-                Vditor.mermaidRender?.(preview, assetBase, isDark ? "dark" : "classic");
-              }
-            }, 1000);
+              hydrateMermaid(root, assetBase, isDark);
+              syncMermaidVisibility(root);
+            }, 1200);
           },
         });
         editorRef.current = editor;
@@ -478,11 +519,13 @@ export default function LiveMarkdownEditor({
             if (root !== null && root !== undefined) {
               decorateCallouts(root);
               void hydrateWorkspaceImages(root, scopeRef.current, path, rpcRef.current);
+              hydrateMermaid(root, assetBase, isDark);
+              syncMermaidVisibility(root);
             }
           });
         });
         observer = observe;
-        observe.observe(host, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["src", "data-src"] });
+        observe.observe(host, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["src", "data-src", "class", "data-type"] });
       })
       .catch(() => {
         if (!cancelled && hostRef.current === host) {

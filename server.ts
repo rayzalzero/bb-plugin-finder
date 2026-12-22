@@ -196,8 +196,32 @@ async function vditorAssetResponse(pathname: string): Promise<Response | null> {
   if (relative === undefined) return null;
   const contentType = vditorAssetContentType(relative);
   if (contentType === undefined) return null;
-  const bytes = await readFile(path.join(import.meta.dirname, relative));
-  return new Response(bytes, {
+  // `import.meta.dirname` is `dist/` when the plugin runs from its built
+  // bundle, but `vendor/` lives beside `dist/` at the plugin root.
+  // Try the built location first, then the project root, so both `bb plugin
+  // dev` (tsx from source) and an installed build resolve the asset.
+  const candidates = [
+    path.join(import.meta.dirname, relative),
+    path.join(import.meta.dirname, "..", relative),
+    path.resolve(relative),
+  ];
+  let bytes: Buffer | null = null;
+  let lastError: unknown = null;
+  for (const candidate of candidates) {
+    try {
+      bytes = await readFile(candidate);
+      break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (bytes === null) {
+    console.warn(
+      `vditor asset not found for ${pathname} (mapped to ${relative}): ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+    );
+    return new Response("Not found", { status: 404 });
+  }
+  return new Response(bytes as unknown as BodyInit, {
     headers: {
       "content-type": contentType,
       "cache-control": "no-cache",

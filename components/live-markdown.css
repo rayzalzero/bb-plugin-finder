@@ -616,3 +616,22 @@
   font-weight: 600;
   background: color-mix(in srgb, var(--table-row-alt) 85%, var(--table-header-bg) 15%) !important;
 }
+
+/* ── Mermaid: when the block is expanded (caret inside / clicked), hide the
+ * rendered preview so only the source (```mermaid ... ```) is visible.
+ * Without this the IR node shows both: the editable source and the SVG stacked
+ * vertically — the duplication seen in the 1.4 System Architecture screenshot
+ * (blue preview + dark preview, both below ```mermaid). In IR the DOM is:
+ *   <div data-type="code-block" class="vditor-ir__node">…code…</div>
+ *   <div class="vditor-ir__preview">…svg…</div>
+ * so the preview is an immediate sibling. Vditor marks the active block with
+ * .vditor-ir__node--expand (added by expandMarker). Hide the sibling preview
+ * generally (~) to survive any intervening <wbr> text nodes. */
+.finder-live-markdown .vditor-ir__node[data-type="code-block"].vditor-ir__node--expand + .vditor-ir__preview,
+.finder-live-markdown .vditor-ir__node[data-type="code-block"].vditor-ir__node--expand ~ .vditor-ir__preview {
+  display: none !important;
+}
+/* Fallback: if preview were ever nested inside the node (WYSIWYG shape) */
+.finder-live-markdown .vditor-ir__node--expand .vditor-ir__preview {
+  display: none !important;
+}
